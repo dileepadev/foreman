@@ -60,15 +60,16 @@ grep -q MO-5001 <<<"$ran" || fail "the graph did not say which production order 
 echo "ok: a run that asks the graph"
 
 # Traces are sent in the background and stored by a worker, so they arrive a little later.
-traces=0
+# The login goes through standard input, so that it is in no argument list and no log.
+seen=0
 for _ in $(seq 60); do
-    traces=$(curl --silent --max-time 5 --user "pk-lf-local:sk-lf-$password" \
-        "http://127.0.0.1:${FOREMAN_LANGFUSE_PORT:-3000}/api/public/traces?limit=1" |
-        grep -oE '"totalItems":[0-9]+' | grep -oE '[0-9]+$' || echo 0)
-    [ "$traces" = 0 ] || break
+    seen=$(printf 'user = "%s"\n' "pk-lf-local:sk-lf-$password" | curl --silent --max-time 5 --config - \
+        "http://127.0.0.1:${FOREMAN_LANGFUSE_PORT:-3000}/api/public/v2/observations?limit=50" |
+        grep -o '"traceId"' | wc -l || true)
+    [ "$seen" -eq 0 ] || break
     sleep 2
 done
-more_than_none "traces in Langfuse" "$traces"
+more_than_none "steps of the run in Langfuse" "$seen"
 
 stack exec -T foreman python -c \
     'import urllib.request as u; u.urlopen("http://ollama:11434/api/version", timeout=5).read()' ||

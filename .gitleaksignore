@@ -1,0 +1,4 @@
+# Findings that are not secrets, by commit and line. Say why, every time.
+
+# A variable, and the public default password of a test stack that nobody else can reach.
+0005ea61a1c02ca0863aa59bf8f070fa67b81b41:scripts/stack_test.sh:curl-auth-user:65
