@@ -40,11 +40,11 @@ dev = [
     "import-linter>=2.1",
     "pre-commit>=4.0",
 ]
-api      = ["fastapi>=0.115", "uvicorn[standard]>=0.32", "sse-starlette>=2.1"]
-mcp      = ["mcp[cli]>=1.9"]
+api      = ["fastapi>=0.115", "uvicorn[standard]>=0.32", "sse-starlette>=2.1", "pyjwt[crypto]>=2.9"]
+mcp      = ["mcp[cli]>=1.9", "pyjwt[crypto]>=2.9"]
 graph    = ["langgraph>=1.0", "langgraph-checkpoint-sqlite>=2.0", "neo4j>=5.25"]
 models   = ["openai>=1.54", "anthropic>=0.39", "google-genai>=1.0", "ollama>=0.4"]
-rag      = ["numpy>=1.26", "rank-bm25>=0.2.2", "pypdf>=5.1", "pdfplumber>=0.11"]
+rag      = ["numpy>=1.26", "pypdf>=5.1", "pdfplumber>=0.11"]
 pgvector = ["psycopg[binary]>=3.2", "pgvector>=0.3"]
 obs = [
     "opentelemetry-sdk>=1.28",
@@ -113,13 +113,26 @@ type = "forbidden"
 source_modules = ["foreman.agent", "foreman.utils", "foreman.core"]
 forbidden_modules = ["foreman.rules"]
 
+# Higher layers may import lower ones and never the other way. Packages on one line with
+# "|" do not know about each other.
 [[tool.importlinter.contracts]]
 name = "Layered architecture"
 type = "layers"
 layers = [
-    "foreman.runtime",
+    "foreman.cli",
+    "foreman.commands",
+    "foreman.api | foreman.eval",
+    "foreman.bootstrap",
+    "foreman.mcp_server",
+    "foreman.report | foreman.scenarios | foreman.ingestion",
+    "foreman.runtime | foreman.rag | foreman.notify",
     "foreman.agent",
-    "foreman.providers",
-    "foreman.utils",
+    "foreman.connectors | foreman.mapping | foreman.providers | foreman.rules",
+    "foreman.obs",
+    "foreman.governance | foreman.security",
+    "foreman.models | foreman.utils",
     "foreman.core",
 ]
+# `python -m foreman.mcp_server` is a way in, like the command line. It has to build the
+# application it serves.
+ignore_imports = ["foreman.mcp_server.__main__ -> foreman.bootstrap"]

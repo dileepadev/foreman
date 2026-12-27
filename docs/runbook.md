@@ -1,6 +1,6 @@
 # Runbook
 
-> Status: specification. Procedures reference commands and modules that arrive with Phases 4–6.
+> Status: built. Every command here exists.
 > This is a reference implementation with no production deployment. The runbook exists because writing one is part of building a system properly — and because the procedures are the honest test of whether the observability is good enough.
 
 ## Table of contents
@@ -21,9 +21,9 @@ For any alert, in order:
 
 1. **Is anything being written wrongly?** If yes, disable writes first (§5). Stopping the bleeding beats diagnosis.
 2. **How much is affected?** One tenant, one scenario, or everything?
-3. **What changed?** Recent deploy, model version, connector, policy, corpus. `governance/registry.py` records model, prompt and rule versions per run — start there.
+3. **What changed?** Recent deploy, model version, connector, policy, corpus. `foreman trace <run-id>` names the model, prompt and rule versions of a run — start there.
 4. **Get a trace.** `foreman trace <run-id>` on an affected run.
-5. **Reproduce.** `foreman run --scenario <name> --replay <run-id>` against the mock provider.
+5. **Reproduce.** `foreman runs replay <run-id> --dry-run`, which decides again and writes nothing.
 
 The order matters. The instinct is to diagnose first; the correct move when writes may be wrong is to stop them, because every minute of diagnosis is more wrong writes.
 
@@ -49,11 +49,13 @@ The order matters. The instinct is to diagnose first; the correct move when writ
 | What did this run do? | `foreman trace <run-id>` |
 | What are recent runs doing? | `foreman runs --since 1h --status any` |
 | Is a connector healthy? | `foreman health --connector erp` |
+| What is switched off, and by whom? | `foreman switches` |
 | What is current spend? | `foreman cost --since today` |
 | What is the review queue like? | `foreman reviews --stats` |
 | Are metrics abnormal? | `foreman metrics --since 24h --compare baseline` |
 | Does the golden suite still pass? | `foreman eval` |
 | Did the model change? | `foreman canary` |
+| Has anybody touched the audit log? | `foreman audit verify` |
 
 ### Reading a trace
 
@@ -62,7 +64,7 @@ Work down the tree and check, in order:
 1. **Rule spans.** Did the right rule fire with the right inputs? If the inputs are wrong, the problem is upstream in extraction or connectors, not in the rules.
 2. **Tool calls.** Right tools, right arguments, right order? Any retries?
 3. **Authorisation outcomes.** Any denials? A denial is either an attack or a misconfiguration.
-4. **Model calls.** Which tier, which prompt version, what confidence?
+4. **Model calls.** Which provider and model, which prompt version? A `route` line says who was passed over, and why.
 5. **Stop reason.** `MAX_STEPS` or `CYCLE_DETECTED` means the agent was lost, not that the task was hard.
 
 ---
@@ -89,17 +91,17 @@ Never skip step 5. A fix without a regression test is an invitation to repeat.
 
 1. If a write succeeded that should not have, disable writes immediately.
 2. Identify the principal and whether the request was legitimate.
-3. If the input contained injected content, add it to the security corpus as a permanent test.
+3. If the input contained injected content, add it to `tests/attacks/documents.toml` as a permanent test.
 4. Verify RBAC configuration for that role — was the ceiling right, was the scope right?
 5. If a control failed rather than fired, treat it as a defect in the control, not in the model. The model being fooled is expected; the control failing is the incident.
 
 ### 4.3 Budget exhausted — Sev 2
 
-**Symptom:** runs failing with `BudgetExceeded`, or the kill switch tripped.
+**Symptom:** runs stopping with `BUDGET_EXCEEDED`, or `foreman models` showing the day's allowance spent.
 
-1. `foreman cost --since today --group-by scenario,tenant,model` — find the source.
+1. `foreman cost --since today --group-by model`, then by `scenario` and `tenant` — find the source.
 2. Common causes: a run looping (check `stop_reason` distribution), routing regression sending everything to the frontier tier, cache hit rate collapsed, a retry storm against a failing provider.
-3. Immediate mitigation: force `provider=local`, or raise the ceiling only if the spend is legitimate.
+3. Immediate mitigation: `foreman hosted disable`, or raise the ceiling only if the spend is legitimate. At the day's ceiling this happens by itself: the local model answers, and the runs go on.
 4. Fix the cause. A raised ceiling with no diagnosis is how a budget becomes a bill.
 
 ### 4.4 Connector down — Sev 2 or 3
@@ -110,7 +112,8 @@ Never skip step 5. A fix without a regression test is an invitation to repeat.
 2. Confirm the breaker opened and the tools were withdrawn — if the agent is still selecting a dead tool, that is a second bug.
 3. Verify the fallback engaged where one exists.
 4. If the connector is genuinely down, pause affected scenarios rather than letting runs consume retry budget to no purpose.
-5. On recovery, confirm the breaker half-opens and closes, and check for duplicate writes from retries during the outage.
+5. On recovery, confirm the breaker half-opens and closes.
+6. Look for reviews that say **this may already be written**. The ERP was asked and never answered. Look the line up there before deciding: rejecting it does not undo a write that landed.
 
 ### 4.5 Escalation rate abnormal — Sev 3
 
@@ -136,14 +139,14 @@ Never skip step 5. A fix without a regression test is an invitation to repeat.
 
 1. Is it volume or staffing? Compare escalation rate to baseline.
 2. If escalation precision is low, the queue is full of items that did not need a human — fix precision and the queue drains.
-3. Apply the ageing policy: unreviewed items escalate to a higher authority or expire per policy. **They must never sit silently**, because a queue nobody is watching eventually gets approved without being read, which turns a backlog problem into a wrong-answer problem.
+3. Apply the ageing policy with `foreman reviews age`: after a day an unreviewed item goes to a manager, and after a second one it expires. The command has to be scheduled; it does not run by itself. **They must never sit silently**, because a queue nobody is watching eventually gets approved without being read, which turns a backlog problem into a wrong-answer problem.
 
 ### 4.8 Model behaviour changed with no deploy — Sev 3
 
 **Symptom:** quality shifted; no commits.
 
 1. `foreman canary` — fixed prompts with known-stable answers.
-2. Compare `governance/registry.py` model identifiers across the change window. A provider alias may now point at a different model.
+2. Compare the models in `foreman cost --group-by model` and in the traces across the change window. A provider alias may now point at a different model.
 3. Pin the exact model version.
 4. Re-run the golden suite and the cost benchmark against the new version before accepting it.
 
@@ -157,10 +160,12 @@ Ordered from most surgical to most severe. Use the smallest one that stops the h
 | --- | --- | --- |
 | Disable one tool | That action becomes unavailable | `foreman tools disable confirm_order_line` |
 | Disable writes | All runs continue read-only, escalating instead | `foreman writes disable` |
-| Force local provider | No frontier spend | `FOREMAN_PROVIDER=local` |
-| Budget kill switch | All inference stops | `FOREMAN_KILL_SWITCH=true` |
+| Hosted models off | Every call stays on this machine; runs go on | `foreman hosted disable` |
+| Kill switch | All inference stops, the local model too; runs escalate | `FOREMAN_KILL_SWITCH=true`, and restart |
 | Pause a scenario | That workflow stops accepting triggers | `foreman scenario pause price-variance` |
 | Stop the service | Everything halts; in-flight runs checkpoint | Stop the container |
+
+The commands take effect at once, in a running service too, and are written to the audit log with the name of whoever used them. `foreman switches` lists what is off, and `enable` or `resume` puts it back.
 
 **Disabling writes is the default first response** to anything Sev 1. Runs continue and escalate, which means the work is captured for humans rather than lost — a paused system loses the queue, a read-only system does not.
 
@@ -170,7 +175,7 @@ Ordered from most surgical to most severe. Use the smallest one that stops the h
 
 ### Resuming interrupted runs
 
-Runs checkpoint before every write and at every interrupt, so a restart resumes rather than restarts. Verify with `foreman runs --status interrupted` and resume with `foreman runs resume --all`.
+Runs checkpoint before every write and at every interrupt, so a restart resumes rather than restarts. The service looks for them when it starts. A run counts as interrupted after five minutes without a sign of life. Verify with `foreman runs --status interrupted` and resume with `foreman runs resume --all`.
 
 Idempotency keys are derived from the business payload, so a resumed run recomputes the same key and a repeated write is recognised rather than duplicated. **Verify this after any incident involving retries** — it is the property that makes recovery safe, and the one worth confirming rather than assuming.
 
@@ -192,7 +197,16 @@ Always dry-run first after an incident. The system's state may have changed sinc
 | Graph | `foreman graph rebuild` | From connectors + documents |
 | Warehouse silver/gold | `foreman warehouse rebuild` | From bronze; bronze is immutable |
 
-All three are derived and rebuildable. Nothing irreplaceable lives in them, which is deliberate — the sources of truth are the connectors, the documents and the bronze traces.
+### Deleting
+
+| What | Command | Notes |
+| --- | --- | --- |
+| Everything about one supplier or person | `foreman erase` | In every store, and then it looks again |
+| Everything past an age | `foreman expire --older-than 90d --yes` | What waits for a person is kept |
+
+Neither can be undone, and the audit log keeps the fact that it was done.
+
+The index, the graph and the reporting tables are derived and rebuildable. Nothing irreplaceable lives in them, which is deliberate — the sources of truth are the connectors, the documents and the bronze traces.
 
 ---
 

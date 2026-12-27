@@ -1,0 +1,54 @@
+# Questions with the documents that answer them. `chunk` narrows it to one clause.
+
+[[question]]
+ask = "What price protection applies under CTR-2001?"
+expect = ["CTR-2001", "CTR-2001-A1"]
+
+[[question]]
+ask = "How far can a confirmed price go over the ordered price before we must agree?"
+expect = ["CTR-2001", "CTR-2001-A1", "CTR-2002"]
+
+[[question]]
+ask = "How many working days' notice does Example Supplier 2002 give of a delay?"
+expect = ["CTR-2002"]
+
+[[question]]
+ask = "damages when goods arrive late"
+expect = ["CTR-2001", "CTR-2002"]
+
+[[question]]
+ask = "What does the supplier do with goods that fail inspection?"
+expect = ["CTR-2001", "CTR-2002"]
+
+[[question]]
+ask = "On which days can WDG-003-B be delivered?"
+expect = ["MAIL-2001"]
+
+[[question]]
+ask = "What time do deliveries have to arrive at the site?"
+expect = ["SITE-RULES"]
+
+[[question]]
+ask = "current unit price and minimum order for widget covers"
+expect = ["PL-2001-2026"]
+
+# One character apart. No misses are allowed here.
+[[question]]
+ask = "WDG-003-A temperature rating"
+expect = ["SPEC-WDG-003-A"]
+exact = true
+
+[[question]]
+ask = "WDG-003-B temperature rating"
+expect = ["SPEC-WDG-003-B"]
+exact = true
+
+[[question]]
+ask = "WDG-013-A weight in grams"
+expect = ["SPEC-WDG-013-A"]
+exact = true
+
+[[question]]
+ask = "CST-400-A"
+expect = ["CTR-2002"]
+exact = true

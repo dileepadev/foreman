@@ -1,6 +1,6 @@
 # Enterprise Integration
 
-> Status: specification. Connectors, auth strategies, resolver and mapping are Phase 2.
+> Status: built. The four systems are mocks that speak real HTTP, so timeouts, refusals and lost answers take the real code path.
 
 Four mock enterprise systems, four authentication patterns, and the machinery that keeps writes safe when the network misbehaves. This is the layer where most agent projects quietly fail, because the demo used one clean API and production has four dirty ones.
 
@@ -33,7 +33,7 @@ The divergence is the point. If all four spoke the same dialect, `mapping/` woul
 
 ### The realistic detail that costs the most time
 
-`portal` returns `"unit_price": "1234.56"` as a string in the supplier's locale; the ERP returns `unitPrice: 1234.56` as a float in minor units. Comparing a tolerance across those two formats needs three things: a `Decimal` conversion, a currency check and a units check. A model should not be doing any of them. All three belong in the connector, as it converts the response.
+`portal` returns `"unit_price": "1234.56"` as a string in the supplier's locale; the ERP returns `unitPrice: 123456.0`, a float in minor units. Comparing a tolerance across those two formats needs three things: a `Decimal` conversion, a currency check and a units check. A model should not be doing any of them. All three belong in the connector, as it converts the response.
 
 ---
 
@@ -44,8 +44,8 @@ class Connector(Protocol):
     name: str
     auth: AuthStrategy
 
-    async def get(self, resource: str, **params) -> Projected: ...
-    async def list(self, resource: str, **params) -> AsyncIterator[Projected]: ...
+    async def get(self, resource: str, /, **params: str) -> BaseModel: ...
+    def list(self, resource: str, /, **params: str) -> AsyncIterator[BaseModel]: ...
     async def mutate(
         self, resource: str, payload: BaseModel, *, idempotency_key: str
     ) -> MutationResult: ...
@@ -60,7 +60,7 @@ Four properties the base class enforces so that no individual connector can forg
 
 **`list` returns an async iterator.** Pagination is the connector's problem. Callers iterate; they never see a cursor.
 
-**Every call is traced.** Duration, status, retry count and rate-limit headers land in the trace as a span. When the p95 moves, the answer is in the trace, not in a guess.
+**Every call is traced.** Duration, status, retry count and the last error land in the trace as a span. When the p95 moves, the answer is in the trace, not in a guess.
 
 ---
 
@@ -72,10 +72,9 @@ One per connector, so all four are exercised by the test suite rather than descr
 
 Simplest and most commonly mishandled.
 
-- Stored hashed; the plaintext exists only in the environment at load.
 - Sent in a header, never a query string — query strings land in access logs, proxies and browser history.
 - Redacted by `security/masking.py` before any log or trace write, matched by pattern rather than by variable name so a key in an error body is caught too.
-- Rotation supported by accepting two valid keys during an overlap window.
+- Rotation needs no coordinated restart: the connector holds the old key and the new one, and moves to the second when the first is refused.
 
 ### 3.2 OAuth 2.1 client credentials — the CRM
 
@@ -88,14 +87,14 @@ Machine-to-machine, no user present.
 ```
 
 - Scopes requested are the minimum the connector needs, not everything available.
-- Tokens cached in memory keyed by scope set, refreshed at 80% of lifetime rather than on expiry, so no request pays the refresh latency.
+- Tokens cached in memory, refreshed at 80% of lifetime rather than on expiry, so no request pays the refresh latency.
 - Client secret never leaves the process; never logged, never traced.
 
 ### 3.3 Service account — the ERP
 
 A non-human identity with its own permissions, distinct from any user's.
 
-- The agent acts as itself, not as the user. The user's authority is checked at the API boundary by `security/rbac.py`; the connector's authority is separate and narrower.
+- The agent acts as itself, not as the user. The user's authority is checked at dispatch by `security/rbac.py`; the connector's authority is separate and narrower.
 - This is what makes "the agent could not have done that even if the user asked" a true statement — the service account simply lacks the permission.
 - Credentials sourced from the environment or a secret manager, never from configuration files in the repository.
 
@@ -140,17 +139,17 @@ The naive design nominates one system as authoritative. Reality is not that simp
 | `unit_price` | ERP (contract price) | Portal (confirmed price) | This *is* the variance — evaluate against tolerance |
 | `confirmed_quantity` | Portal | ERP order quantity | Difference is the decision, not an error |
 | `promised_date` | Portal | Logistics ASN | ASN wins if later **and** the shipment has departed |
-| `contract_ref` | CRM | — | Missing → block; tolerance cannot be evaluated |
+| `contract_ref` | CRM | ERP | Missing → block; tolerance cannot be evaluated |
 | `received_quantity` | ERP goods receipt | Logistics delivery event | Disagreement → data-quality flag, escalate |
 | `supplier_status` | CRM | — | Inactive supplier → block confirmation |
 
 ### Conflict is a value, not an exception
 
 ```python
-class Resolved(BaseModel, Generic[T]):
+class Resolved[T](BaseModel):
     value: T
     source: str
-    conflicts: list[SourceConflict] = []
+    conflicts: tuple[SourceConflict, ...] = ()
     confidence: float = 1.0
 ```
 
@@ -178,6 +177,8 @@ class FieldMapping(BaseModel):
 ```
 
 Two scores, because they answer different questions. `confidence` is how sure the mapper is. `weight` is how much it matters — mapping `unit_price` wrong is catastrophic, mapping `notes` wrong is untidy. **Review is required when confidence is low or weight is high**, so a high-confidence mapping of a financial field still gets human eyes.
+
+The strongest evidence is a record that both sides know. It is the only thing that can tell a price in pence from a price in pounds. Without one, a name and a type are a suggestion, and the confidence stays below the level that passes.
 
 `mapping/review.py` renders a report a human accepts or rejects **per field**, and the accepted mapping is stored with a version. The mapper proposes; a person disposes; the system remembers.
 
@@ -220,9 +221,21 @@ The write succeeded and the client does not know. Without idempotency the retry 
 | Key derivation | Deterministic over the business payload |
 | Dedupe store | Key → result, TTL-bounded, checked before dispatch |
 | Provider support | `Idempotency-Key` header where the system honours it |
+| No answer at all | See below |
 | Read-before-write | For systems that do not, verify current state first |
 | Optimistic concurrency | `version` / `If-Match` where available; conflict → re-read and re-evaluate, never blind overwrite |
 | Value ceiling | Enforced by `security/rbac.py` before dispatch, independent of everything above |
+
+### When no answer ever comes
+
+Retries end. If the last word on a write is silence, it is neither done nor failed, and calling it either one is a guess about money.
+
+- The connector raises `OutcomeUnknown`. One attempt that may have arrived is enough, whatever happened to the ones after it.
+- The tool asks the ERP what the line says now. If it says what was sent, the line is confirmed.
+- If the ERP cannot say, the line goes to a person, and the review begins with the fact that the line **may already be written**.
+- A reviewer who rejects such a line is not taken at their word straight away. The ERP is asked again first, and the rejection is refused if the line is there, or if the ERP still cannot say.
+
+The audit log records the decision as `unknown`. The reasoning is in [ADR-028](decisions.md#adr-028--a-write-without-an-answer-is-its-own-outcome).
 
 ---
 
@@ -235,19 +248,23 @@ Retrying the wrong error wastes budget and, worse, hides a permanent fault behin
 | Condition | Class | Action |
 | --- | --- | --- |
 | Connection error, timeout | Transient | Retry with backoff |
-| 429 | Transient | Retry, **honour `Retry-After`** |
+| 429 | Rate limited | Slow down, wait, retry, **honour `Retry-After`** |
 | 500, 502, 503, 504 | Transient | Retry with backoff |
 | 400, 422 | Permanent | Fail immediately — the payload is wrong and will stay wrong |
 | 401 | Auth | Refresh once, then fail |
 | 403 | Permanent | Fail; a scope problem is not a network problem |
 | 404 | Permanent | Fail, escalate with context |
-| 409 | Conflict | Re-read, re-evaluate, retry once |
+| 409, 412 | Conflict | Never overwrite. The line goes to a person with what was found |
 
 ### Backoff with jitter
 
 Exponential backoff with full jitter. Without jitter, every client that failed during an outage retries in lockstep and re-creates the outage the moment the service recovers.
 
-`Retry-After` always wins over the computed delay. A server that tells you when to come back has more information than your backoff formula.
+`Retry-After` always wins over the computed delay. A server that tells you when to come back has more information than your backoff formula. One that asks for more than a minute is telling us to stop, and we do.
+
+### Rate limits
+
+A 429 says that a system is busy and not that it is broken. So it does not count against the circuit breaker, and it slows the connector down for everybody at once: the limiter halves its rate on a refusal and climbs back a little with every success. Before this was so, forty orders at the same moment opened the breaker on a healthy portal, and all forty went to a person.
 
 ### Circuit breaker
 
@@ -274,18 +291,21 @@ Two guarantees: never more than `limit` concurrent calls to one system, and **on
 | Pattern | Used for | Trade-off |
 | --- | --- | --- |
 | **Pull, on demand** | PO lookup during a run | Simple, always fresh, latency on the critical path |
-| **Pull, scheduled** | Catalogue and price-list sync | Predictable load, bounded staleness |
-| **Push, webhook** | Confirmations, delivery events | Low latency; needs signature verification, replay protection and out-of-order handling |
-| **Batch** | Nightly reconciliation | Efficient, high latency, needs a restartable checkpoint |
+| **Push, webhook** | Delivery events in, escalation notices out | Low latency; needs signature verification, replay protection and out-of-order handling |
+| **Batch** | `reconcile_orders` | Efficient, high latency, reports progress and can be cancelled |
+| **Pull, scheduled** | Not used. A catalogue sync would go here | Predictable load, bounded staleness |
 
 ### Webhook handling
 
-At-least-once delivery is the contract, so the receiver does the work:
+At-least-once delivery is the contract, so the receiver does the work. `ShipmentInbox` in `connectors/logistics.py` shows it for delivery events. It is a class and not an endpoint: the service has no address for incoming webhooks.
+
 
 - **Verify the signature** before parsing the body. An unsigned webhook is an unauthenticated write endpoint.
 - **Deduplicate by event ID.** The same event will arrive twice.
 - **Handle out-of-order arrival.** A `shipment.delivered` can precede `shipment.dispatched`; sequence by event timestamp, not arrival order.
 - **Acknowledge fast, process asynchronously.** Return 200, enqueue, work. A slow handler causes retries, which causes duplicates, which causes load.
+
+In the other direction, `notify/webhook.py` tells another system that a review is waiting. It keeps the same promises: signed, sent again until it is accepted, and with an ID to deduplicate by.
 
 Sync versus async boundaries across the whole system: [scalability.md](scalability.md).
 

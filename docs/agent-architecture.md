@@ -1,6 +1,6 @@
 # Agent Architecture
 
-> Status: specification. The native runtime is Phase 1; the graph runtime, pattern library and multi-agent topology are Phase 6.
+> Status: built. Both runtimes, the four patterns and the supervisor pass one conformance suite.
 
 What an agent is in this system, which architectures are implemented, how they are orchestrated, and — the part usually skipped — when not to use them.
 
@@ -39,11 +39,11 @@ Ordered by how much control is delegated. Most useful enterprise automation live
 
 | Band | Name | Who decides the next step | Used in Foreman |
 | --- | --- | --- | --- |
-| 1 | Single call | The programmer | Document classification |
+| 1 | Single call | The programmer | Answering a question from the contracts |
 | 2 | Chain | The programmer | Extraction → validation → decision |
-| 3 | Router | The model picks a branch | Which retrieval strategy a question needs |
+| 3 | Router | The model picks a branch | The `route` pattern: which lines are routine |
 | 4 | Tool-calling loop | The model picks tools until done | The order-confirmation agent |
-| 5 | Multi-agent | A supervisor model delegates | Complex reconciliation, Phase 6 |
+| 5 | Multi-agent | A supervisor delegates to workers | The graph runtime. Its supervisor is code, not a model |
 | 6 | Open-ended autonomy | The model sets its own goals | **Not implemented, deliberately** |
 
 Band 6 is excluded because no part of this domain benefits from it. A system that can decide its own objectives in a procurement ledger is a liability, not a feature.
@@ -56,28 +56,37 @@ Both execution engines satisfy one protocol. This is what keeps "we have two run
 
 ```python
 class Runtime(Protocol):
-    async def start(self, request: RunRequest) -> RunHandle: ...
+    async def open(self, request: RunRequest) -> RunHandle: ...      # saved, not started
+    async def start(self, request: RunRequest) -> RunHandle: ...     # open, then recover
     async def resume(self, run_id: str, decision: HumanDecision) -> RunHandle: ...
+    async def recover(self, run_id: str) -> RunHandle: ...           # carry on after a crash
+    async def cancel(self, run_id: str) -> RunHandle: ...
+    async def abandon(self, run_id: str, detail: str) -> RunHandle: ...
     def stream(self, run_id: str) -> AsyncIterator[RunEvent]: ...
     async def state(self, run_id: str) -> AgentState: ...
 ```
 
-Everything below the protocol is shared: the tool registry, the policy engine, the memory tiers, the guardrails, the provider layer and the trace schema. Only the control mechanism differs.
+`open` and `recover` are the two halves of `start`. A service saves the run, answers the caller, and then drives it, so a run that somebody was told about is never lost ([ADR-023](decisions.md#adr-023--a-run-is-saved-before-the-caller-hears-about-it)).
+
+Everything below the protocol is shared: the steps in `runtime/steps.py`, the tool registry, the policy engine, the memory tiers, the guardrails, the provider layer and the trace schema. Only the control mechanism differs.
 
 | | **Native** — `runtime/native.py` | **Graph** — `runtime/langgraph_runtime.py` |
 | --- | --- | --- |
 | Control | An explicit `while` loop | A compiled state graph |
-| Persistence | Serialise `AgentState` to the run store | Checkpointer per thread |
-| Resume | Reload state, inject decision as an observation | `Command(resume=...)` at an `interrupt()` |
-| Concurrency | `bounded_gather` over line items | Graph-level parallel edges |
+| Persistence | `AgentState` in the run store, after every step | The same, and a checkpoint of the position in the graph |
+| Resume | Reload the state and carry the decision out | `Command(resume=...)` at an `interrupt()` |
+| Concurrency | `bounded_gather` over line items | The same |
+| Permissions | One agent principal | One principal per worker, each with less |
 | Dependencies | Pydantic only | LangGraph |
-| Default for | Tests, CLI, offline evaluation | The served API, anything with a review step |
+| Chosen with | The default | `FOREMAN_RUNTIME=langgraph` |
 
 ### Why both exist
 
 The native runtime exists because **the loop is the lesson**. Writing perceive → reason → act → observe by hand, with real stopping conditions and real cycle detection, is the difference between using agents and understanding them. It also gives the test suite a zero-dependency, fully deterministic engine, which is why CI runs against it.
 
 The graph runtime exists because **durability is not the lesson**. Checkpointing, resume-after-interrupt and supervisor topologies are solved problems, and reimplementing them badly would teach nothing while shipping less. LangGraph's `interrupt()` / `Command(resume=...)` pair is exactly the shape of the human review queue this domain requires.
+
+The facts live in one place. LangGraph's checkpoint holds where a run is and nothing else, and the workers read what is known from the run store. So a run can start on one runtime and finish on the other, which a conformance test does ([ADR-024](decisions.md#adr-024--the-graph-checkpoint-holds-a-position-and-no-facts)).
 
 Rejected alternatives and the reasoning: [decisions.md](decisions.md) ADR-002.
 
@@ -115,7 +124,7 @@ An agent with nothing to stop it runs up an unlimited bill and can do unlimited 
 | **Token ceiling** | Cumulative tokens exceed the budget | `MAX_TOKENS` |
 | **Cycle detection** | The same action signature repeats, or two actions oscillate | `CYCLE_DETECTED` |
 
-A fifth is enforced outside the loop: `BudgetExceeded` from `providers/cost.py`, checked before each call rather than after.
+A fifth is enforced outside the loop: `BudgetExceeded` from `providers/cost.py`, checked before each call rather than after. A run also ends on a `PolicyViolation`, when somebody cancels it, or when it cannot go on at all (`POLICY_VIOLATION`, `CANCELLED`, `BLOCKED`, `ERROR`).
 
 ### Cycle detection, properly
 
@@ -127,7 +136,7 @@ Naive detection compares the last two calls, which catches nothing real. Agents 
   A B C A B C    longer cycle              — caught by the window check
 ```
 
-The implementation hashes an **action signature** — tool name plus canonically sorted, normalised arguments — and keeps a sliding window of the last *N* signatures. A repeat within the window with no intervening state change is a cycle. "No intervening state change" matters: legitimately calling `get_purchase_order` twice after a write is not a loop.
+The implementation hashes an **action signature** — tool name plus canonically sorted, normalised arguments — and keeps a sliding window of the last *N* signatures. A repeat within the window with no intervening state change is a cycle. "No intervening state change" matters: legitimately calling `get_purchase_order` twice after a write is not a loop. Repeating something that is already done is one, even though dispatch answers it politely with the first result: a small local model did that until its steps ran out, and now it is stopped after a few.
 
 ### Halting returns state
 
@@ -150,13 +159,16 @@ Tools are the agent's entire action space. Their design determines the failure m
     max_value=25_000,
 )
 async def confirm_order_line(
-    po_number: str,
-    line_id: str,
-    confirmed_quantity: int,
-    confirmed_unit_price: Decimal,
+    po_number: PoNumber,
+    line_id: LineId,
+    confirmed_quantity: Annotated[int, Field(gt=0)],
+    confirmed_unit_price: Annotated[Money, Field(gt=0)],
     idempotency_key: str,
+    context: ToolContext,
 ) -> ConfirmationResult: ...
 ```
+
+The model never sees `idempotency_key` or `context`. The runtime calculates the key, and dispatch supplies who is acting.
 
 The JSON Schema is generated from the type hints, so the schema cannot drift from the signature. `mutates=True` forces `required_scope` — the registry refuses to register a write tool without one, which is invariant 3 from [architecture.md](architecture.md) enforced at import time.
 
@@ -164,7 +176,7 @@ The JSON Schema is generated from the type hints, so the schema cannot drift fro
 
 | Rule | Why |
 | --- | --- |
-| Read and write tools are tracked separately | Read-only roles get a genuinely read-only registry, not a filtered prompt |
+| Read and write tools are tracked separately | A role that may only read is offered only read tools, and dispatch refuses the others anyway |
 | One tool, one action | `manage_order(action="confirm"\|"cancel")` makes authorisation undecidable from the schema |
 | Errors return `error_type`, `message`, `suggestion` | A traceback teaches the model nothing; "quantity must be positive, you passed -5" gets a correction next step |
 | Arguments validated before dispatch | The model gets a correctable `ToolError`, the connector never sees garbage |
@@ -196,7 +208,7 @@ The model produces a full plan first, then executes it, optionally replanning on
 
 - **Good for**: tasks whose shape is knowable up front; enables parallel execution of independent steps and human review of the plan before anything runs.
 - **Costs**: brittle when reality diverges from the plan; replanning loops are their own failure mode.
-- **Used for**: batch reconciliation across many POs, where the plan is "fetch these 40, compare, group the exceptions."
+- **Used for**: `FOREMAN_PATTERN=plan_execute`. On this domain it is the cheapest, because the rules have already decided every line before the model is asked.
 
 ### 6.3 Reflection — generate, critique, revise
 
@@ -204,7 +216,7 @@ A second pass evaluates the first output against explicit criteria and revises.
 
 - **Good for**: output quality where a critic can be more reliable than a generator — extraction from messy documents, escalation summaries a human must act on.
 - **Costs**: doubles or triples token spend; models are poor critics of their own confidently-wrong output; needs a defined stop or it revises forever.
-- **Used for**: low-confidence extractions only, gated on confidence < 0.7, so the cost is paid where it buys something.
+- **Used for**: every pattern reads a document a second time when a line was read with a confidence under 0.7, so the cost is paid where it buys something. `FOREMAN_PATTERN=reflect` also checks every proposed action, once.
 
 ### 6.4 Router
 
@@ -212,18 +224,22 @@ A cheap model classifies the input and dispatches to a specialised handler.
 
 - **Good for**: heterogeneous input where most cases are simple. The clearest cost lever in the whole system.
 - **Costs**: misroutes are hard to detect; needs a fallback path and misroute monitoring.
-- **Used for**: document-type classification and retrieval-strategy selection, on a local SLM.
+- **Used for**: `FOREMAN_PATTERN=route`. A small model names the routine lines, and code confirms those the rules have already decided to confirm. So a wrong label costs a model call and never a wrong write.
 
-### Comparison, to be filled by benchmark
+### Comparison
 
-| Pattern | Model calls | Latency | Cost | Best when |
-| --- | --- | --- | --- | --- |
-| ReAct | n steps | High | Medium | Path is unknown in advance |
-| Plan-execute | 1 + n | Medium, parallelisable | Medium | Path is knowable; steps independent |
-| Reflection | 2–3× base | High | High | Output quality dominates |
-| Router | 1 + handler | Low | Low | Input is heterogeneous, most cases easy |
+`foreman bench patterns` runs the twelve golden scenarios with each. Averages per run:
 
-`eval/pattern_benchmark.py` populates the numeric columns from the golden scenarios. Publishing the table with real numbers is the deliverable; publishing it with adjectives is not.
+| Pattern | Right outcome | Model calls | Steps | Tokens | Best when |
+| --- | --- | --- | --- | --- | --- |
+| `react` | 12 of 12 | 2.3 | 4.3 | 4,844 | The path is unknown in advance |
+| `plan_execute` | 12 of 12 | 2.0 | 4.0 | 3,370 | The path is knowable, and steps are independent |
+| `reflect` | 12 of 12 | 3.6 | 4.2 | 6,177 | The quality of each proposal matters more than its price |
+| `route` | 12 of 12 | 2.9 | 4.7 | 4,342 | Most lines are easy |
+
+The model is scripted and never makes a mistake. So this compares what the patterns cost, and it cannot show where reflection would have caught an error. Latency is left out, because a scripted model answers at once: it follows the number of model calls.
+
+ReAct stays the default. It is the only one that can use what it has just found, and that is what an escalation needs: the contract clause, and the orders that are affected.
 
 ---
 
@@ -251,7 +267,7 @@ flowchart LR
     C --> X[edi_handler]
 ```
 
-Classify, then dispatch to a specialised path. The cheapest large win available: a 3B local model classifies, and only the hard branch pays for a frontier call.
+Classify, then dispatch to a specialised path. The cheapest large win available: a small local model classifies, and only the hard branch pays for a frontier call. The diagram shows the general shape. In Foreman the branches are "routine" and "needs judgement".
 
 **Use when** input types differ enough that one prompt handles all of them badly. **Failure mode**: silent misroutes — monitor per-route outcome rates, not just the classifier's confidence.
 
@@ -278,10 +294,21 @@ Two distinct uses: **sectioning** (independent subtasks in parallel, as above) a
 ```mermaid
 flowchart TB
     S[Supervisor]
-    S <--> E[Extraction]
     S <--> V[Verification]
+    S <--> E[Extraction]
+    S <--> D[Decision]
     S <--> C[Escalation]
+    S <--> P((a person))
 ```
+
+| Worker | Does | May |
+| --- | --- | --- |
+| Verification | Gathers the facts, matches the lines, evaluates the rules | Read, and never write |
+| Extraction | Reads the supplier's document | Nothing. It holds no tools and no scopes |
+| Decision | Runs the chosen pattern | What the agent may, for this caller |
+| Escalation | Hands open lines to people and closes the run | Create reviews, and not touch an order |
+
+The supervisor is code. It reads where the run is and hands out the next piece, which is not a question two people could disagree about.
 
 A supervisor decomposes the task, delegates to workers with narrower tool sets and permissions, and integrates results. Workers do not talk to each other; all coordination goes through the supervisor, which keeps the state machine comprehensible.
 
@@ -335,7 +362,7 @@ Multi-agent is the most over-applied pattern in the field, so Foreman ships both
 | Debuggability | Traces become interleaved and much harder to read |
 | Evaluation | Attribution gets hard — which agent caused the wrong answer? |
 
-Foreman's supervisor topology exists because criteria 2 and 3 hold for this domain: extraction should be unprivileged and cheap, adjudication should be privileged and capable. **Shipping both and explaining which you would choose is a stronger signal than shipping only the complicated one.**
+Foreman's supervisor topology exists because criteria 2 and 3 hold for this domain: extraction should be unprivileged and cheap, adjudication should be privileged and capable. The price here is small, because the supervisor is code and the workers read the run's state from the store: the model calls and tokens are the same as with the native runtime. So the table above describes supervisors that are models, which is the usual kind.
 
 ---
 
@@ -353,8 +380,8 @@ flowchart TB
     D --> E[process may exit]
     E --> F[human approves or rejects]
     F --> G[restore from checkpoint]
-    G --> H[decision injected as an observation]
-    H --> I[run continues]
+    G --> H[decision recorded, then carried out]
+    H --> I[the model is not asked again]
     I --> J[complete]
 ```
 
@@ -364,7 +391,8 @@ Requirements this imposes, all of them tested:
 - **Resume is not restart.** Prior tool results are reused, not re-fetched; prior writes are not repeated.
 - **Idempotency spans the interrupt.** Keys are derived from the business payload, not from run-local counters, so a resumed run reproduces the same key.
 - **The reviewer sees a diff, not a transcript.** Expected versus confirmed, the rule that fired, a link to the source region. A reviewer who has to read a trace will stop reviewing carefully by the fifth item.
-- **Timeouts are decisions.** An unreviewed item is escalated further or expired by policy — never left silently pending.
+- **Timeouts are decisions.** An unreviewed item is escalated further or expired by policy — never left silently pending. `foreman reviews age` does this for the command line, and the service does it by itself.
+- **Nobody rejects what may already be written.** If the answer to a write was lost, the review says so, and the ERP is asked again before a rejection is accepted.
 
 On the graph runtime this is `interrupt()` plus a checkpointer. On the native runtime it is a serialised `AgentState` in the run store, reloaded by `resume()`. Both satisfy the same conformance tests, which is the point of the protocol.
 
@@ -372,7 +400,7 @@ On the graph runtime this is `interrupt()` plus a checkpointer. On the native ru
 
 ## 10. Conformance
 
-`tests/conformance/` runs the same suite against every `Runtime` implementation, parametrised over the registry.
+`tests/conformance/` runs the same suite against every `Runtime` implementation.
 
 | Property asserted | Why it is in the shared suite |
 | --- | --- |
@@ -382,5 +410,8 @@ On the graph runtime this is `interrupt()` plus a checkpointer. On the native ru
 | A run interrupted and resumed produces the same final state as one that ran uninterrupted | Durability must be transparent |
 | Write tools are never dispatched without an authorisation check | The invariant, verified per engine |
 | Budget ceiling stops the run before the call, not after | Cost control cannot be advisory |
+| A crash at any step ends as if it had not happened | Nothing is written twice and nothing is forgotten |
+| Two people deciding at once write once | The review queue is shared, and people are quick |
+| A run started on one runtime can be finished on the other | The facts are in the run store and nowhere else |
 
 A new runtime is only a runtime once this suite passes. That is the whole contract, and it is what stops "two implementations" from becoming "two behaviours."

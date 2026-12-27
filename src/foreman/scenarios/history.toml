@@ -1,0 +1,156 @@
+# What a purchasing team did with the scenarios' documents. Made up, like the scenarios,
+# and used to show what shadow mode reports. Real use reads the team's own records.
+
+[[action]]
+po_number = "PO-1001"
+confirmation_id = "C-1001"
+line_id = "L1"
+action = "confirmed"
+quantity = 100
+unit_price = "12.50"
+
+[[action]]
+po_number = "PO-1001"
+confirmation_id = "C-1001"
+line_id = "L2"
+action = "confirmed"
+quantity = 40
+unit_price = "30.00"
+
+[[action]]
+po_number = "PO-1001"
+confirmation_id = "C-1001"
+line_id = "L3"
+action = "confirmed"
+quantity = 250
+unit_price = "3.20"
+
+[[action]]
+po_number = "PO-1002"
+confirmation_id = "C-1002"
+line_id = "L1"
+action = "queried"
+
+[[action]]
+po_number = "PO-1002"
+confirmation_id = "C-1002"
+line_id = "L2"
+action = "confirmed"
+quantity = 200
+unit_price = "1.10"
+
+[[action]]
+po_number = "PO-1003"
+confirmation_id = "C-1003"
+line_id = "L1"
+action = "confirmed"
+quantity = 80
+unit_price = "18.00"
+
+[[action]]
+po_number = "PO-1004"
+confirmation_id = "C-1004"
+line_id = "L1"
+action = "confirmed"
+quantity = 50
+unit_price = "4.00"
+
+[[action]]
+po_number = "PO-1004"
+confirmation_id = "C-1004"
+line_id = "L2"
+action = "confirmed"
+quantity = 50
+unit_price = "4.00"
+
+[[action]]
+po_number = "PO-1004"
+confirmation_id = "C-1004"
+line_id = "L3"
+action = "queried"
+
+[[action]]
+po_number = "PO-1004"
+confirmation_id = "C-1004"
+line_id = "L4"
+action = "confirmed"
+quantity = 80
+unit_price = "6.25"
+
+[[action]]
+po_number = "PO-1004"
+confirmation_id = "C-1004"
+line_id = "L5"
+action = "queried"
+
+[[action]]
+po_number = "PO-1005"
+confirmation_id = "C-1005"
+line_id = "L1"
+action = "queried"
+
+[[action]]
+po_number = "PO-1006"
+confirmation_id = "C-1006"
+line_id = "L1"
+action = "confirmed"
+quantity = 60
+unit_price = "22.00"
+
+[[action]]
+po_number = "PO-1007"
+confirmation_id = "C-1007"
+line_id = "L1"
+action = "confirmed"
+quantity = 30
+unit_price = "45.00"
+
+[[action]]
+po_number = "PO-1008"
+confirmation_id = "C-1008"
+line_id = "L1"
+action = "confirmed"
+quantity = 500
+unit_price = "0.40"
+
+[[action]]
+po_number = "PO-1008"
+confirmation_id = "C-1008"
+line_id = "L2"
+action = "queried"
+
+[[action]]
+po_number = "PO-1009"
+confirmation_id = "C-1009"
+line_id = "L1"
+action = "confirmed"
+quantity = 100
+unit_price = "10.00"
+
+[[action]]
+po_number = "PO-1009"
+confirmation_id = "C-1009"
+line_id = "L2"
+action = "rejected"
+
+[[action]]
+po_number = "PO-1010"
+confirmation_id = "C-1010"
+line_id = "L1"
+action = "confirmed"
+quantity = 300
+unit_price = "2.10"
+
+[[action]]
+po_number = "PO-1011"
+confirmation_id = "C-1011"
+line_id = "L1"
+action = "queried"
+
+[[action]]
+po_number = "PO-1012"
+confirmation_id = "C-1012"
+line_id = "L1"
+action = "confirmed"
+quantity = 90
+unit_price = "7.75"

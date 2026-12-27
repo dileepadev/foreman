@@ -1,0 +1,250 @@
+# Everything a pull request must pass. No job needs a secret or calls a paid model.
+# The commands are the ones in AGENTS.md, so what fails here can be run at home.
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  UV_VERSION: "0.13.7"
+  UV_LOCKED: "1"
+  # Set here, so that a setting left over in a repository variable cannot reach a model.
+  FOREMAN_TIER_SMALL: '["mock"]'
+  FOREMAN_TIER_LARGE: '["mock"]'
+
+defaults:
+  run:
+    shell: bash # Which also stops at a failure on the left of a pipe.
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+      - run: uv sync
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - name: Workflow files
+        run: >
+          docker run --rm --volume "$PWD:/repo:ro" --workdir /repo
+          rhysd/actionlint:1.7.7@sha256:887a259a5a534f3c4f36cb02dca341673c6089431057242cdc931e9f133147e9
+          -color
+
+  types-and-contracts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+      - run: uv sync --all-groups
+      - run: uv run mypy src scripts tests
+      - run: uv run lint-imports
+      - name: Coverage of the rules and the helpers
+        run: >
+          uv run pytest -q --cov=foreman.rules --cov=foreman.utils --cov-fail-under=95
+          tests/test_rules.py tests/test_resilience.py tests/test_tool_registry.py
+          tests/test_connectors.py
+
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+      - run: uv sync --all-groups
+      - name: Every fourth test file
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          # Search and the graph have a job of their own, with the databases.
+          git ls-files 'tests/test_*.py' 'tests/**/test_*.py' | sort -u \
+            | grep -vE '^tests/test_(retrieval|graph).py$' | awk -v part="$PART" 'NR % 4 == part' > files
+          cat files
+          xargs uv run pytest -q < files
+
+  retrieval:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.7-pg17@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd
+        env:
+          # Reachable from this job only, and gone when it ends.
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1" --health-interval 2s --health-retries 30
+      neo4j:
+        image: neo4j:5.26-community@sha256:1d8d184679210c332c1ce719bc6b4d17dbed03ee80c419d0c10296fe6ecf3fd5
+        env:
+          NEO4J_AUTH: none
+          NEO4J_dbms_usage__report_enabled: "false"
+        ports: ["7687:7687"]
+        options: >-
+          --health-cmd "wget -q --spider http://127.0.0.1:7474" --health-interval 2s
+          --health-retries 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+      - run: uv sync --all-groups
+      # With the addresses set, the tests that need a database run and are not skipped.
+      - run: uv run pytest -q tests/test_retrieval.py tests/test_graph.py
+        env:
+          FOREMAN_TEST_NEO4J_URL: bolt://127.0.0.1:7687
+          FOREMAN_TEST_PGVECTOR_URL: postgresql://postgres@127.0.0.1:5432/postgres
+
+  base-install:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+      # The four packages a new clone starts with, and what the README says they can do.
+      - run: uv sync --no-default-groups
+      - run: uv run --no-sync foreman run --scenario happy-path
+      - run: uv run --no-sync foreman eval
+
+  security:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+      - run: uv sync --all-groups
+      - name: Attack corpus, permissions and masking
+        run: >
+          uv run pytest -q tests/test_injection.py tests/test_mcp_threats.py tests/test_rbac.py
+          tests/test_tenancy.py tests/test_masking.py tests/test_audit.py
+      - name: Secrets, in every commit
+        run: >
+          docker run --rm --volume "$PWD:/repo:ro"
+          ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+          git /repo --redact --no-banner
+      - name: Known vulnerabilities
+        # The one left out is in Pillow's ImageMath, which nothing here calls. It comes back
+        # by itself on the day there is a version that fixes it.
+        run: >
+          uv audit --preview-features audit-command
+          --ignore-until-fixed GHSA-rr9w-vmjp-9cg9
+
+  eval:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+      - run: uv sync --all-groups
+      # Fails when a property does not hold, or when a run got more than 20% dearer or longer.
+      - run: uv run foreman eval --report reports/golden.md
+      - run: uv run foreman bench patterns | tee reports/patterns.md
+      - run: uv run foreman bench cost | tee reports/cost.md
+      - name: What breaks under load
+        # Timings are left out: a shared runner is not a measuring instrument.
+        run: >
+          uv run python scripts/load_test.py --only lost-answers --only lost-then-down
+          --only rate-limited --only outage --report reports/load.md
+      - name: Reports on the summary page
+        if: always()
+        run: cat reports/*.md >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: reports
+          path: reports
+          if-no-files-found: ignore
+
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      # Built and tried, and not pushed anywhere.
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          load: true
+          push: false
+          tags: foreman:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - run: scripts/smoke_test.sh foreman:ci
+      - run: docker compose config --quiet
+
+  stack:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Every service at once, and proof that Foreman uses them and not its substitutes.
+      - run: scripts/stack_test.sh
+
+  # One name to require in the branch settings, whatever the jobs above are called.
+  all-green:
+    if: always()
+    needs:
+      [lint, types-and-contracts, test, retrieval, base-install, security, eval, image, stack]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          for result in $RESULTS; do [ "$result" = success ] || exit 1; done

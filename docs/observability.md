@@ -1,6 +1,6 @@
 # Observability
 
-> Status: specification. Tracing, warehouse and metrics are Phase 4.
+> Status: built. Tracing, the warehouse, the KPIs and the Langfuse export all run. Alerts are printed by a command; nothing sends them anywhere by itself.
 
 You cannot debug what you cannot see, and you cannot improve what you do not measure. In an agentic system this is more acute than usual: the failure is rarely a stack trace. It is a plausible answer that happens to be wrong.
 
@@ -28,7 +28,7 @@ You cannot debug what you cannot see, and you cannot improve what you do not mea
 | Logs explain what happened | Logs must explain **why** a decision was made |
 | Success is a 200 | Success is a correct decision, which may be unknowable at the time |
 
-The consequence: a trace has to capture **reasoning and decision provenance**, not just calls and timings. "Escalated" is not an observation. "Escalated because `PRICE_TOL_003` fired at 4.2% variance on a £8,000 line, having retrieved clause 7.2 of contract C-4471" is.
+The consequence: a trace has to capture **reasoning and decision provenance**, not just calls and timings. "Escalated" is not an observation. "Escalated because `PRICE_TOL_003` fired at 4.2% variance on a line worth 8,336, having retrieved clause 2 of contract CTR-1002" is.
 
 ---
 
@@ -41,7 +41,8 @@ class Span(BaseModel):
     run_id: str
     span_id: str
     parent_span_id: str | None
-    kind: SpanKind          # AGENT_STEP | TOOL_CALL | LLM_CALL | RULE_EVAL | RETRIEVAL | GUARDRAIL
+    kind: SpanKind          # RUN | AGENT_STEP | TOOL_CALL | LLM_CALL | RULE_EVAL | RETRIEVAL
+                            # GUARDRAIL | CONNECTOR | HANDOFF | ROUTING
     name: str
     started_at: datetime
     duration_ms: int
@@ -55,12 +56,18 @@ Per-kind attributes:
 
 | Kind | Attributes |
 | --- | --- |
-| `AGENT_STEP` | Step index, reasoning summary, chosen tool, stop evaluation |
-| `LLM_CALL` | Model, tier, prompt version, input/output/cached tokens, cost, latency, temperature |
-| `TOOL_CALL` | Tool, arguments (masked), result summary, `mutates`, idempotency key, authorisation outcome |
-| `RULE_EVAL` | Rule ID, version, inputs, outcome — **the provenance of the decision** |
-| `RETRIEVAL` | Query, strategy, candidate count, returned IDs, ACL filter applied |
-| `GUARDRAIL` | Guardrail name, verdict, reason |
+| `RUN` | Runtime, pattern, mode, order value, and at the end: status, stop reason, steps, tokens, cost, how each line ended |
+| `AGENT_STEP` | Step index, and what was compacted to fit |
+| `LLM_CALL` | Provider, model, tier, prompt version and fingerprint, input/output/cached tokens, cost, cache hit |
+| `TOOL_CALL` | Arguments (masked), `mutates`, connector, whether it was replayed, error kind |
+| `RULE_EVAL` | Line, rule ID and version, observed values, outcome — **the provenance of the decision** |
+| `RETRIEVAL` | Mode, how many were asked for, supplier, returned chunk IDs |
+| `GUARDRAIL` | Guardrail name, verdict, rule or flags, reason |
+| `CONNECTOR` | System, HTTP status, retries |
+| `HANDOFF` | The typed request a supervisor gave a worker, and the typed result |
+| `ROUTING` | Which provider was passed over, and why |
+
+A retrieval span does not say how many documents the caller may *not* see. That number would tell a reader of the trace that they exist.
 
 ### The schema is a contract
 
@@ -71,22 +78,25 @@ Three consumers depend on it: the review UI, the warehouse, and the evaluation s
 The default sink is append-only JSONL on disk. No service, no key, no network. `foreman trace <run-id>` renders it as a readable tree:
 
 ```text
-run 8f2a  order_confirmation  ·  ESCALATED  ·  4.1s  ·  $0.004  ·  6 steps
+run run_798689239b414e5c  ·  price-variance  ·  ESCALATED  ·  COMPLETED  ·  77ms  ·  $0.0000  ·  5 steps  ·  7845 tokens
 
-├─ step 0  assemble_context                              120ms
-│  ├─ tool  get_purchase_order        PO-9931             40ms   read
-│  └─ tool  get_supplier              SUP-114             35ms   read
-├─ step 1  extract_confirmation                          1.8s
-│  └─ llm   local/qwen2.5:7b          in 2.1k out 340    $0.000
-│     └─ 3 lines, confidence [0.96, 0.91, 0.62]
-├─ step 2  reconcile                    (deterministic)    2ms
-│  └─ rule  PRICE_TOL_003 v3           4.2% > 3.0%       FIRED
-├─ step 3  retrieve_contract_terms                        310ms
-│  └─ 4 chunks, ACL filtered 12 → 7, cited C-4471 §7.2
-├─ step 4  draft_escalation                              1.7s
-│  └─ llm   hosted/frontier            in 3.4k out 210   $0.004
-└─ step 5  escalate_to_buyer                              90ms   write
-   └─ authz  role=agent  value=£8,240  band=5,000  → HUMAN_REQUIRED
+├─ step 1 gather  11ms
+│  ├─ tool   get_purchase_order       PO-1002                read  3ms
+│  ├─ tool   get_supplier             SUP-1002               read  2ms
+│  └─ tool   get_shipment             PO-1002                read  1ms
+├─ step 2 extract  5ms
+│  └─ llm    extract                  mock/mock-1  in 525 out 152  $0.0000  extract@v1  3ms
+├─ step 3 reconcile  2ms
+│  ├─ rule   PRICE_TOL_003 v3         L1  ESCALATE_BUYER  price_variance=0.042, line_value=8336  0ms
+│  └─ rule   PRICE_TOL_001 v3         L2  AUTO_CONFIRM  price_variance=0, line_value=220  0ms
+├─ step 4 turn  44ms
+│  ├─ llm    decide                   mock/mock-1  in 3183 out 64  $0.0000  order_agent@v1  1ms
+│  ├─ tool   search_contracts         SUP-1002               read  35ms
+│  │  └─ find   search                   hybrid  found CTR-1002#2, CTR-1002-A1#2, CTR-1002#3, CTR-1002#4  2ms
+│  └─ tool   confirm_order_line       PO-1002/L2             write  16ms
+└─ step 5 turn  9ms
+   ├─ llm    decide                   mock/mock-1  in 3821 out 100  $0.0000  order_agent@v1  1ms
+   └─ tool   escalate_to_buyer        PO-1002/L1             write  4ms
 ```
 
 An unreadable trace is just a log file. The renderer is not a nice-to-have; it is what makes the trace usable during development, which is when most of its value is realised.
@@ -95,9 +105,9 @@ An unreadable trace is just a log file. The renderer is not a nice-to-have; it i
 
 ## 3. OpenTelemetry and Langfuse
 
-Spans are emitted in OpenTelemetry shape, so any OpenTelemetry-compatible backend works and no single vendor is essential.
+Spans are exported in OpenTelemetry shape, so any OpenTelemetry-compatible backend works and no single vendor is essential.
 
-**Langfuse** is the default backend when configured, because it understands LLM-specific concepts natively — generations with token counts and cost, prompt versions, scores attached to traces, and datasets for offline experiments. Self-hosted via `docker compose`, so the zero-budget constraint holds.
+**Langfuse** is the backend used when `FOREMAN_ENABLE_LANGFUSE` is on, because it understands LLM-specific concepts natively — generations with token counts and cost, prompt versions, and scores attached to traces. Self-hosted via `docker compose`, so the zero-budget constraint holds.
 
 | Foreman concept | OTel | Langfuse |
 | --- | --- | --- |
@@ -106,9 +116,9 @@ Spans are emitted in OpenTelemetry shape, so any OpenTelemetry-compatible backen
 | Model call | Span with `gen_ai.*` attributes | Generation |
 | Tool call | Span | Span |
 | Evaluation result | — | Score |
-| Golden scenario set | — | Dataset |
+| Golden scenario set | — | Not sent. The suite lives in the repository, next to the code it tests |
 
-Langfuse's Python SDK is OpenTelemetry-based, so instrumentation is a sink configuration rather than a parallel code path. The JSONL sink remains active alongside it — **a dropped trace is never acceptable**, and an observability backend being down must never lose the record of a decision.
+The export is our own sink, `obs/langfuse_export.py`. It turns a finished span into an OpenTelemetry one and hands it to the standard OTLP exporter, so there is one tracer and not two ([ADR-020](decisions.md#adr-020--traces-leave-as-otlp-not-through-the-langfuse-sdk)). The Langfuse client is used for scores and nothing else. What leaves has already been redacted. The JSONL sink remains active alongside it — **a dropped trace is never acceptable**, and an observability backend being down must never lose the record of a decision.
 
 ---
 
@@ -121,16 +131,20 @@ DuckDB over Parquet, in a medallion layout, because it needs no server and reads
 | Layer | Content | Grain |
 | --- | --- | --- |
 | **Bronze** | Raw spans as ingested | One row per span |
-| **Silver** | Conformed runs — joined, typed, deduplicated | One row per run, one per tool call, one per decision |
-| **Gold** | Aggregated KPIs | Per day × tenant × scenario × model |
+| **Silver** | Joined, typed, deduplicated: runs, model calls, tool calls, HTTP calls, decisions, guardrails, labels | One row each |
+| **Gold** | Aggregates: runs and cost, tools, rules | Per day × tenant × scenario × model, or tool, or rule |
 
-Why this and not "just query the JSONL": bronze is immutable and reprocessable, silver absorbs schema evolution, and gold is what dashboards and CI read. When the trace schema changes, silver's transformation is updated and bronze is reprocessed — the history is not lost and not rewritten.
+Why this and not "just query the JSONL": bronze is immutable and reprocessable, silver absorbs schema evolution, and gold is what dashboards and CI read. When the trace schema changes, silver's transformation is updated and bronze is reprocessed with `foreman warehouse rebuild` — the history is not lost and not rewritten.
 
-Gold tables are also what the CI evaluation gate reads, so "did this PR make things worse" is a SQL query against the same numbers the dashboard shows.
+Two things leave bronze: what `foreman erase` removes because a person asked, and what `foreman expire` removes because it is old. Everything above it is rebuilt afterwards.
+
+The CI gate does not read the warehouse. It compares each run with its recorded trajectory, which lives in the repository, so a clean checkout can judge itself ([evaluation.md](evaluation.md) §9).
 
 ---
 
 ## 5. Metrics
+
+Except for the last row of the last table, all of these come from `foreman metrics`. A number nobody could measure is printed as `not measured`, never as zero.
 
 ### Outcome
 
@@ -149,26 +163,25 @@ Gold tables are also what the CI evaluation gate reads, so "did this PR make thi
 | --- | --- |
 | `steps_per_run` (p50, p95) | A rising p95 means the agent is wandering |
 | `tool_failure_rate` by tool | Isolates a bad connector from a bad agent |
-| `tool_retry_rate` | Rising retries precede an outage |
+| `connector_retry_rate` | Rising retries precede an outage |
 | `cycle_detection_rate` | Should be near zero; a rise means a prompt or tool regression |
-| `stop_reason` distribution | `MAX_STEPS` climbing is a warning, not a statistic |
-| `guardrail_trigger_rate` by guardrail | A spike in injection flags is a security signal |
+| `stop_reasons` | `MAX_STEPS` climbing is a warning, not a statistic |
+| `guardrail_triggers` by guardrail | A spike in injection flags is a security signal |
 
 ### Cost and performance
 
 | Metric | Target |
 | --- | --- |
-| `cost_per_run` (mean, p95) | < $0.02 mean |
+| `cost_per_run` (mean, p95) | < $0.02 mean. Measured with real prices and scripted answers: 0.015 |
 | `tokens_per_run` | Tracked; input/output/cached split |
-| `cache_hit_rate` | Reported per layer |
-| `model_tier_mix` | ~80% SMALL |
+| `cached_token_share`, `cache_hit_rate` | Tracked; the vendor's prompt cache and our own response cache |
+| `small_tier_share` | The aim was ~80%. The golden suite measures 63% ([models.md](models.md) §4) |
 | `run_latency` (p50, p95, p99) | p95 < 2s mock, < 30s local |
-| `time_to_first_event` | < 500ms — perceived responsiveness on SSE |
-| `queue_depth`, `review_queue_age` | Rising review age means the humans are the bottleneck |
+| Review queue age | `foreman reviews --stats`. Rising age means the humans are the bottleneck |
 
 ### Paired reporting
 
-`auto_resolution_rate` and `silent_error_rate` are always reported together, because they move in opposite directions and either alone is misleading. Loosening thresholds always raises automation and always raises silent errors. The dashboard shows them side by side and the CI gate checks both.
+`auto_resolution_rate` and `silent_error_rate` are always reported together, because they move in opposite directions and either alone is misleading. Loosening thresholds always raises automation and always raises silent errors. `foreman metrics` prints them next to each other, with how many lines anybody checked.
 
 ---
 
@@ -185,11 +198,10 @@ Why it dominates: an over-escalation costs a buyer two minutes and is visible, m
 | Source | Latency | Coverage |
 | --- | --- | --- |
 | Golden suite | Immediate | Known scenarios only |
-| Groundedness checking | Immediate | Ungrounded claims |
-| Rule/model disagreement | Immediate | Where both produce a verdict |
+| Groundedness checking | Immediate | Values the document does not contain |
 | Shadow mode against human decisions | Days | Broad, pre-deployment |
 | Downstream reconciliation feedback | Weeks | The ground truth |
-| Human spot audit of auto-resolved runs | Sampled | The honest check |
+| Human spot audit of auto-resolved runs | Sampled | The honest check: `foreman audit next`, then `foreman audit answer` |
 
 The spot audit matters most. A sample of auto-resolved runs is reviewed by a human who does not see the agent's reasoning first. Without it, silent errors are by definition invisible — that is what makes them silent. Any system reporting a silent-error rate without a sampling mechanism is reporting the rate of errors it already knew about.
 
@@ -197,7 +209,7 @@ The spot audit matters most. A sample of auto-resolved runs is reviewed by a hum
 
 ## 7. Analytics
 
-Questions the gold tables are built to answer:
+Questions the tables are built to answer:
 
 | Question | Serves |
 | --- | --- |
@@ -206,16 +218,17 @@ Questions the gold tables are built to answer:
 | What does a run cost by scenario and tier mix? | Cost optimisation |
 | Which rules fire most, and which never fire? | Dead policy detection |
 | How long do escalations wait? | Whether the review queue is staffed |
-| Which prompt version has the best pass rate? | Prompt selection |
 | Is auto-resolution improving without silent errors rising? | The only question that matters overall |
 
-"Which rules never fire" is quietly one of the most valuable. A rule that has not fired in six months is either dead policy or a bug in its condition, and both are worth knowing.
+"Which rules never fire" is quietly one of the most valuable, and `foreman rules` answers it. A rule that has not fired in six months is either dead policy or a bug in its condition, and both are worth knowing.
 
 ---
 
 ## 8. Performance
 
 ### Latency budget, mock provider
+
+These are budgets, not measurements. `tests/test_performance.py` holds a whole run to them. The run in §2 took 77ms.
 
 | Segment | Budget |
 | --- | --- |
@@ -244,18 +257,20 @@ Because the trace already carries per-span durations, performance analysis is a 
 
 ## 9. Alerting
 
+`foreman metrics --compare baseline` works these out and prints them. There is no pager behind it: a scheduler has to run the command and read the result.
+
 Alert on **rate of change and on business outcomes**, not on individual events. A single failed tool call is not an incident; a tool failure rate tripling in an hour is.
 
 | Alert | Condition | Severity |
 | --- | --- | --- |
 | Silent error detected | Any confirmed instance | **Critical** |
 | Unauthorised write attempt | Any | **Critical** |
-| Budget kill switch tripped | Any | High |
-| Escalation precision drop | > 10% below baseline over 24h | High |
-| Tool failure rate spike | 3× baseline over 1h | High |
+| Runs stopped by a budget | Any | High |
+| Escalation precision drop | > 10% below baseline | High |
+| Tool failure rate spike | 3× baseline | High |
 | Cycle detection rate rise | > 1% of runs | Medium |
-| Review queue age | Oldest item > SLA | Medium |
 | Cost per run rise | > 50% above baseline | Medium |
-| Drift detected | See [evaluation.md](evaluation.md) | Medium |
+
+Two more have commands of their own: `foreman reviews --stats` for items past their time, and `foreman drift` for inputs and outcomes that moved.
 
 Responses for each: [runbook.md](runbook.md).

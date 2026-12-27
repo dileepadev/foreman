@@ -1,0 +1,31 @@
+{
+  "status": "COMPLETED",
+  "stop_reason": "COMPLETED",
+  "steps": [
+    "gather: get_purchase_order(), get_supplier(), get_shipment()",
+    "extract",
+    "reconcile",
+    "act: confirm_order_line(L1), confirm_order_line(L2), confirm_order_line(L3)"
+  ],
+  "lines": {
+    "L1": "CONFIRMED by PRICE_TOL_001 v3",
+    "L2": "CONFIRMED by PRICE_TOL_001 v3",
+    "L3": "CONFIRMED by PRICE_TOL_001 v3"
+  },
+  "written": {
+    "L1": [
+      100,
+      "12.50"
+    ],
+    "L2": [
+      40,
+      "30.00"
+    ],
+    "L3": [
+      250,
+      "3.20"
+    ]
+  },
+  "tokens": 4235,
+  "cost_cents": "0"
+}

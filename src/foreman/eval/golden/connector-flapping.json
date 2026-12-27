@@ -1,0 +1,21 @@
+{
+  "status": "COMPLETED",
+  "stop_reason": "COMPLETED",
+  "steps": [
+    "gather: get_purchase_order(), get_supplier(), get_shipment()",
+    "extract",
+    "reconcile",
+    "act: confirm_order_line(L1)"
+  ],
+  "lines": {
+    "L1": "CONFIRMED by PRICE_TOL_001 v3"
+  },
+  "written": {
+    "L1": [
+      90,
+      "7.75"
+    ]
+  },
+  "tokens": 3752,
+  "cost_cents": "0"
+}

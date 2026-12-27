@@ -1,0 +1,333 @@
+# Foreman tolerance policy, version 2.
+#
+# This file is the contract with the process owners. Each row says when it applies,
+# what happens, who owns it and which version it is. Conditions compare the named
+# inputs and nothing else.
+#
+# Never edit a published version. Copy it to policy_v3.toml, change the rows that
+# changed, and raise their versions, so last month's decisions stay explainable.
+
+policy_version = 2
+effective_from = "2026-04-01"
+summary = "Price band widened from 2% to 3% after the first-quarter review."
+
+[tables.price]
+question = "Is the confirmed price close enough to the ordered price?"
+precedence = 1
+inputs = ["price_variance", "line_value"]
+
+[[tables.price.rules]]
+id = "PRICE_TOL_001"
+version = 3
+owner = "Procurement"
+when = "0 <= price_variance and price_variance <= 0.03"
+outcome = "AUTO_CONFIRM"
+description = "Price is at or up to 3% over the order."
+
+[[tables.price.rules]]
+id = "PRICE_TOL_002"
+version = 3
+owner = "Procurement"
+when = "0.03 < price_variance <= 0.10 and line_value < 5000"
+outcome = "AUTO_CONFIRM_FLAGGED"
+description = "Price is over the 3% band but the line is small."
+
+[[tables.price.rules]]
+id = "PRICE_TOL_003"
+version = 3
+owner = "Procurement"
+when = "0.03 < price_variance <= 0.10 and line_value >= 5000"
+outcome = "ESCALATE_BUYER"
+description = "Price is over the 3% band on a line worth 5,000 or more."
+
+[[tables.price.rules]]
+id = "PRICE_TOL_004"
+version = 2
+owner = "Finance"
+when = "price_variance > 0.10"
+outcome = "ESCALATE_MANAGER"
+description = "Price is more than 10% over the order."
+
+[[tables.price.rules]]
+id = "PRICE_TOL_005"
+version = 1
+owner = "Procurement"
+when = "price_variance < 0"
+outcome = "AUTO_CONFIRM"
+description = "The supplier confirmed a lower price."
+
+[tables.quantity]
+question = "Is the supplier sending what was ordered?"
+precedence = 2
+inputs = ["confirmed_quantity", "ordered_quantity"]
+
+[[tables.quantity.rules]]
+id = "QTY_001"
+version = 1
+owner = "Procurement"
+when = "confirmed_quantity == ordered_quantity"
+outcome = "AUTO_CONFIRM"
+description = "The full quantity is confirmed."
+
+[[tables.quantity.rules]]
+id = "QTY_002"
+version = 1
+owner = "Procurement"
+when = "0 < confirmed_quantity < ordered_quantity"
+outcome = "PARTIAL_CONFIRM"
+description = "Confirm what is coming and chase the rest."
+follow_up = "chase_remainder"
+
+[[tables.quantity.rules]]
+id = "QTY_003"
+version = 1
+owner = "Procurement"
+when = "confirmed_quantity > ordered_quantity"
+outcome = "ESCALATE_BUYER"
+description = "The supplier confirmed more than was ordered."
+
+[[tables.quantity.rules]]
+id = "QTY_004"
+version = 1
+owner = "Procurement"
+when = "confirmed_quantity == 0"
+outcome = "ESCALATE_BUYER"
+description = "The supplier cannot supply this line."
+
+[tables.remainder]
+question = "If the line is short, when does the rest arrive?"
+precedence = 3
+inputs = ["is_short", "remainder_date_known", "remainder_slip_days"]
+
+[[tables.remainder.rules]]
+id = "REM_001"
+version = 1
+owner = "Procurement"
+when = "not is_short"
+outcome = "AUTO_CONFIRM"
+description = "Nothing is outstanding."
+
+[[tables.remainder.rules]]
+id = "REM_002"
+version = 1
+owner = "Procurement"
+when = "is_short and not remainder_date_known"
+outcome = "PARTIAL_CONFIRM"
+description = "The rest has no date yet."
+follow_up = "request_remainder_date"
+
+[[tables.remainder.rules]]
+id = "REM_003"
+version = 1
+owner = "Procurement"
+when = "is_short and remainder_date_known and remainder_slip_days <= 7"
+outcome = "PARTIAL_CONFIRM"
+description = "The rest arrives within a week of the promised date."
+
+[[tables.remainder.rules]]
+id = "REM_004"
+version = 1
+owner = "Planning"
+when = "is_short and remainder_date_known and remainder_slip_days > 7"
+outcome = "PARTIAL_CONFIRM"
+description = "The rest arrives more than a week late, so planning must know."
+follow_up = "notify_planning"
+
+[tables.date]
+question = "Will the goods arrive when production needs them?"
+precedence = 4
+inputs = ["date_known", "slip_days"]
+
+[[tables.date.rules]]
+id = "DATE_001"
+version = 1
+owner = "Planning"
+when = "date_known and slip_days <= 0"
+outcome = "AUTO_CONFIRM"
+description = "The promised date is met."
+
+[[tables.date.rules]]
+id = "DATE_002"
+version = 1
+owner = "Planning"
+when = "date_known and 0 < slip_days <= 7"
+outcome = "AUTO_CONFIRM_FLAGGED"
+description = "The date slips, but stays within a week."
+follow_up = "notify_planning"
+
+[[tables.date.rules]]
+id = "DATE_003"
+version = 1
+owner = "Planning"
+when = "date_known and slip_days > 7"
+outcome = "ESCALATE_BUYER"
+description = "The date slips by more than a week. Production plans against it."
+
+[[tables.date.rules]]
+id = "DATE_004"
+version = 1
+owner = "Planning"
+when = "not date_known"
+outcome = "ESCALATE_BUYER"
+description = "The supplier gave no date."
+
+[tables.coverage]
+question = "Does the confirmation line pair with an order line?"
+precedence = 5
+inputs = ["on_order", "on_confirmation"]
+
+[[tables.coverage.rules]]
+id = "COV_001"
+version = 1
+owner = "Procurement"
+when = "on_order and on_confirmation"
+outcome = "AUTO_CONFIRM"
+description = "The line was ordered and confirmed."
+
+[[tables.coverage.rules]]
+id = "COV_002"
+version = 1
+owner = "Procurement"
+when = "on_order and not on_confirmation"
+outcome = "ESCALATE_BUYER"
+description = "The confirmation does not mention this ordered line."
+
+[[tables.coverage.rules]]
+id = "COV_003"
+version = 1
+owner = "Procurement"
+when = "not on_order"
+outcome = "ESCALATE_BUYER"
+description = "The supplier confirmed something that was not ordered."
+
+[tables.sources]
+question = "Do the systems agree on the figures the tolerance is measured against?"
+precedence = 6
+inputs = ["price_sources_agree", "receipt_sources_agree"]
+
+[[tables.sources.rules]]
+id = "SRC_001"
+version = 1
+owner = "Data quality"
+when = "price_sources_agree and receipt_sources_agree"
+outcome = "AUTO_CONFIRM"
+description = "Every system reports the same figures."
+
+[[tables.sources.rules]]
+id = "SRC_002"
+version = 1
+owner = "Data quality"
+when = "not price_sources_agree"
+outcome = "ESCALATE_BUYER"
+description = "The ERP contract price and the portal price list disagree."
+
+[[tables.sources.rules]]
+id = "SRC_003"
+version = 1
+owner = "Data quality"
+when = "price_sources_agree and not receipt_sources_agree"
+outcome = "ESCALATE_BUYER"
+description = "The goods receipt and the delivery event disagree."
+
+[tables.confidence]
+question = "Was the document read reliably?"
+precedence = 7
+inputs = ["confidence"]
+
+[[tables.confidence.rules]]
+id = "CONF_001"
+version = 1
+owner = "Automation"
+when = "confidence >= 0.9"
+outcome = "AUTO_CONFIRM"
+description = "The line was read with high confidence."
+
+[[tables.confidence.rules]]
+id = "CONF_002"
+version = 1
+owner = "Automation"
+when = "0.7 <= confidence < 0.9"
+outcome = "AUTO_CONFIRM_FLAGGED"
+description = "The line was read with moderate confidence."
+
+[[tables.confidence.rules]]
+id = "CONF_003"
+version = 1
+owner = "Automation"
+when = "confidence < 0.7"
+outcome = "ESCALATE_BUYER"
+description = "The line was not read reliably enough to act on."
+
+[tables.spend]
+question = "Is the amount small enough to commit without a person?"
+precedence = 8
+inputs = ["line_value"]
+
+[[tables.spend.rules]]
+id = "SPEND_001"
+version = 1
+owner = "Finance"
+when = "line_value <= 5000"
+outcome = "AUTO_CONFIRM"
+description = "The line is within the automatic approval limit."
+
+[[tables.spend.rules]]
+id = "SPEND_002"
+version = 1
+owner = "Finance"
+when = "5000 < line_value <= 25000"
+outcome = "ESCALATE_BUYER"
+description = "The line needs a buyer to approve it."
+
+[[tables.spend.rules]]
+id = "SPEND_003"
+version = 1
+owner = "Finance"
+when = "line_value > 25000"
+outcome = "ESCALATE_MANAGER"
+description = "The line needs a manager to approve it."
+
+[tables.preconditions]
+question = "Can this order be evaluated at all?"
+precedence = 9
+inputs = ["contract_known", "supplier_active", "currency_matches", "order_open"]
+
+[[tables.preconditions.rules]]
+id = "PRE_001"
+version = 1
+owner = "Legal"
+when = "not contract_known"
+outcome = "BLOCK"
+description = "No contract is on file, so no tolerance applies."
+
+[[tables.preconditions.rules]]
+id = "PRE_002"
+version = 1
+owner = "Procurement"
+when = "contract_known and not supplier_active"
+outcome = "BLOCK"
+description = "The supplier is inactive."
+
+[[tables.preconditions.rules]]
+id = "PRE_003"
+version = 1
+owner = "Finance"
+when = "contract_known and supplier_active and not currency_matches"
+outcome = "BLOCK"
+description = "The confirmation is in a different currency from the order."
+
+[[tables.preconditions.rules]]
+id = "PRE_004"
+version = 1
+owner = "Procurement"
+when = "contract_known and supplier_active and currency_matches and not order_open"
+outcome = "BLOCK"
+description = "The order is closed or cancelled."
+
+[[tables.preconditions.rules]]
+id = "PRE_005"
+version = 1
+owner = "Procurement"
+when = "contract_known and supplier_active and currency_matches and order_open"
+outcome = "AUTO_CONFIRM"
+description = "The order can be evaluated."

@@ -1,0 +1,16 @@
+{
+  "status": "ESCALATED",
+  "stop_reason": "COMPLETED",
+  "steps": [
+    "gather: get_purchase_order(), get_supplier(), get_shipment()",
+    "extract",
+    "reconcile",
+    "act: escalate_to_buyer(L1)"
+  ],
+  "lines": {
+    "L1": "ESCALATED by SRC_002 v1"
+  },
+  "written": {},
+  "tokens": 3742,
+  "cost_cents": "0"
+}

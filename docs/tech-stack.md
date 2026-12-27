@@ -1,6 +1,6 @@
 # Tech Stack
 
-> Status: specification. Nothing is installed yet — Phase 0 creates `pyproject.toml` and the lockfile. Version floors below are minimums; **`uv.lock` is the authoritative record** of what is actually installed.
+> Status: built. Version floors below are minimums; **`uv.lock` is the authoritative record** of what is actually installed.
 
 The complete dependency picture in one place: what is used, which group it lives in, why it was chosen, and what was rejected. [FOREMAN_SPEC.md §7](FOREMAN_SPEC.md#7-tech-stack) carries the summary table; this is the full reference.
 
@@ -31,7 +31,7 @@ Five rules that decided every row in this document.
 | --- | --- |
 | **Zero-key default** | The base install has no provider SDK, no service client and no network dependency. `uv sync && uv run pytest` passes offline on a clean clone. |
 | **Every optional dependency has a tested fallback** | Neo4j → in-memory graph. pgvector → numpy. Langfuse → JSONL. Ollama → mock. A fallback that is never exercised does not work, so CI exercises all of them. |
-| **Hand-roll where the mechanism is the lesson** | The MCP server protocol, the agent loop, rank fusion, retry and idempotency are ours. See [decisions.md](decisions.md). |
+| **Hand-roll where the mechanism is the lesson** | The MCP server protocol, the agent loop, rank fusion, BM25, retry and idempotency are ours. See [decisions.md](decisions.md). |
 | **Borrow where rebuilding teaches nothing** | Durable execution, JSON-RPC clients, HTTP, validation, analytics. |
 | **One tool per job** | One packager, one linter, one formatter, one type checker, one test runner. Overlapping tools produce arguments, not quality. |
 
@@ -48,17 +48,17 @@ The base install is **four packages** — Pydantic, pydantic-settings, httpx and
 | Validation | Pydantic v2, pydantic-settings | base |
 | HTTP | httpx | base |
 | CLI | Typer | base |
-| Service | FastAPI, Uvicorn, sse-starlette | `api` |
+| Service | FastAPI, Uvicorn, sse-starlette, PyJWT | `api` |
 | Agent orchestration | LangGraph | `graph` |
-| Protocol | MCP Python SDK (client), hand-rolled server | `mcp` |
+| Protocol | MCP Python SDK (client), hand-rolled server, PyJWT | `mcp` |
 | Model providers | openai, anthropic, google-genai, ollama | `models` |
-| Retrieval | numpy, rank-bm25, pypdf, pdfplumber | `rag` |
+| Retrieval | numpy, pypdf, pdfplumber; BM25 is our own | `rag` |
 | Graph | neo4j driver | `graph` |
 | Vector store | pgvector, psycopg | `pgvector` |
 | Analytics | DuckDB, PyArrow | `obs` |
-| Tracing | OpenTelemetry SDK, Langfuse | `obs` |
+| Tracing | OpenTelemetry SDK, and Langfuse for scores | `obs` |
 | Testing | pytest, pytest-asyncio, hypothesis, pytest-cov | `dev` |
-| Quality | ruff, mypy, import-linter | `dev` |
+| Quality | ruff, mypy, import-linter, pre-commit | `dev` |
 | Container | Docker multi-stage, docker compose | — |
 | CI | GitHub Actions | — |
 
@@ -87,7 +87,7 @@ One tool for the virtual environment, resolution, locking, installing and runnin
 | --- | --- |
 | `uv.lock`, committed | Reproducible installs; CI asserts freshness with `--locked` |
 | Dependency groups | The base install stays at four packages |
-| Resolution speed | Keeps the full CI quality gate under five minutes, which is the threshold at which people wait for it rather than merge around it |
+| Resolution speed | Keeps the aim of a CI gate under five minutes within reach, which is the threshold at which people wait for it rather than merge around it |
 | `uv run` | No activation step in any documented command |
 | `uv python install` | Pins the interpreter as well as the packages |
 
@@ -101,102 +101,40 @@ Groups compose. Install only what the task needs.
 
 | Group | Packages | Install |
 | --- | --- | --- |
-| *(base)* | pydantic, pydantic-settings, httpx, typer | `uv sync` |
-| `dev` | pytest, pytest-asyncio, pytest-cov, hypothesis, ruff, mypy, import-linter | `uv sync` *(default)* |
-| `api` | fastapi, uvicorn, sse-starlette | `uv sync --group api` |
-| `mcp` | mcp[cli] | `uv sync --group mcp` |
+| *(base)* | pydantic, pydantic-settings, httpx, typer | `uv sync --no-default-groups` |
+| `dev` | pytest, pytest-asyncio, pytest-cov, hypothesis, ruff, mypy, import-linter, pre-commit | `uv sync` *(default)* |
+| `api` | fastapi, uvicorn[standard], sse-starlette, pyjwt[crypto] | `uv sync --group api` |
+| `mcp` | mcp[cli], pyjwt[crypto] | `uv sync --group mcp` |
 | `graph` | langgraph, langgraph-checkpoint-sqlite, neo4j | `uv sync --group graph` |
 | `models` | openai, anthropic, google-genai, ollama | `uv sync --group models` |
-| `rag` | numpy, rank-bm25, pypdf, pdfplumber | `uv sync --group rag` |
+| `rag` | numpy, pypdf, pdfplumber | `uv sync --group rag` |
 | `pgvector` | psycopg[binary], pgvector | `uv sync --group pgvector` |
 | `obs` | opentelemetry-sdk, opentelemetry-exporter-otlp, langfuse, duckdb, pyarrow | `uv sync --group obs` |
 | `all` | everything above | `uv sync --all-groups` |
 
-`dev` is a default group, so a bare `uv sync` gives a working test environment. Phase 1 needs nothing beyond that — which is the point.
+`dev` is a default group, so a bare `uv sync` gives a working test environment: tests that need another group are skipped, and the rules, the agent loop and the golden suite need none. `uv sync --all-groups` runs everything. `tests/test_dependencies.py` fails when this table and `pyproject.toml` disagree.
 
 ---
 
 ## 5. The complete pyproject.toml
 
-```toml
-[project]
-name = "foreman"
-version = "0.2.0"
-description = "An enterprise agent platform that shows its work."
-requires-python = ">=3.12"
-license = { text = "MIT" }
-dependencies = [
-    "pydantic>=2.9",
-    "pydantic-settings>=2.5",
-    "httpx>=0.27",
-    "typer>=0.12",
-]
+The file itself is [pyproject.toml](../pyproject.toml), and it is not copied here: a copy drifts within a week. What is worth knowing about it:
 
-[project.scripts]
-foreman = "foreman.cli:app"
+| Part | What it settles |
+| --- | --- |
+| `[project]` | Four dependencies, and the `foreman` command |
+| `[dependency-groups]` | Everything in §4 |
+| `[tool.uv]` | `dev` is the default group |
+| `[tool.ruff]` | 100 columns; Python in Markdown is left alone |
+| `[tool.mypy]` | Strict |
+| `[tool.pytest.ini_options]` | Async tests need no decorator |
+| `[tool.importlinter]` | The architecture, in three contracts |
 
-[dependency-groups]
-dev = [
-    "pytest>=8.3",
-    "pytest-asyncio>=0.24",
-    "pytest-cov>=5.0",
-    "hypothesis>=6.112",
-    "ruff>=0.7",
-    "mypy>=1.13",
-    "import-linter>=2.1",
-]
-api      = ["fastapi>=0.115", "uvicorn[standard]>=0.32", "sse-starlette>=2.1"]
-mcp      = ["mcp[cli]>=1.9"]
-graph    = ["langgraph>=1.0", "langgraph-checkpoint-sqlite>=2.0", "neo4j>=5.25"]
-models   = ["openai>=1.54", "anthropic>=0.39", "google-genai>=1.0", "ollama>=0.4"]
-rag      = ["numpy>=1.26", "rank-bm25>=0.2.2", "pypdf>=5.1", "pdfplumber>=0.11"]
-pgvector = ["psycopg[binary]>=3.2", "pgvector>=0.3"]
-obs = [
-    "opentelemetry-sdk>=1.28",
-    "opentelemetry-exporter-otlp>=1.28",
-    "langfuse>=3.0",
-    "duckdb>=1.1",
-    "pyarrow>=18.0",
-]
+The contracts are the mechanism behind [architecture.md §3](architecture.md#3-structural-invariants) — the structural invariants are enforced by CI, not by discipline:
 
-[tool.uv]
-default-groups = ["dev"]
-
-[tool.hatch.build.targets.wheel]
-packages = ["src/foreman"]
-
-[tool.ruff]
-line-length = 100
-target-version = "py312"
-
-[tool.ruff.lint]
-select = ["E", "F", "I", "N", "UP", "B", "A", "C4", "PT", "SIM", "RUF"]
-
-[tool.mypy]
-python_version = "3.12"
-strict = true
-warn_unreachable = true
-
-[tool.pytest.ini_options]
-asyncio_mode = "auto"
-markers = ["slow: excluded from the fast feedback loop"]
-
-[tool.importlinter]
-root_package = "foreman"
-
-[[tool.importlinter.contracts]]
-name = "Deterministic core imports no provider"
-type = "forbidden"
-source_modules = ["foreman.rules", "foreman.models"]
-forbidden_modules = ["foreman.providers", "foreman.agent", "foreman.api", "foreman.connectors"]
-
-[[tool.importlinter.contracts]]
-name = "Layered architecture"
-type = "layers"
-layers = ["foreman.api", "foreman.runtime", "foreman.agent", "foreman.providers", "foreman.connectors", "foreman.core"]
-```
-
-The package lives at `src/foreman/`, which is why every contract below names `foreman.*`. The `import-linter` contracts are the mechanism behind [architecture.md §3](architecture.md#3-structural-invariants) — the structural invariants are enforced by CI, not by discipline.
+1. `rules/` and `models/` import nothing above them.
+2. `agent/`, `utils/` and `core/` never import `rules/`. Only the runtime combines rules and providers.
+3. The layers, from the command line down to `core/`. A higher one may import a lower one and never the other way.
 
 ---
 
@@ -220,6 +158,7 @@ The package lives at `src/foreman/`, which is why every contract below names `fo
 | **fastapi** | Routing, dependency injection, OpenAPI, request validation via the Pydantic models already defined |
 | **uvicorn[standard]** | ASGI server; `standard` adds uvloop and httptools |
 | **sse-starlette** | Server-sent events for run streaming |
+| **pyjwt[crypto]** | Checking the signature, issuer, audience and expiry of access tokens. Also in `mcp`, for the same reason. Chosen over Authlib and python-jose: it does this one thing, and Foreman issues no tokens |
 
 *Rejected:*
 
@@ -231,10 +170,10 @@ The package lives at `src/foreman/`, which is why every contract below names `fo
 
 | Package | Role |
 | --- | --- |
-| **langgraph** | The durable runtime: state graph, checkpointing, `interrupt()` / `Command(resume=...)`, subgraphs, supervisor topologies |
-| **langgraph-checkpoint-sqlite** | Checkpoint persistence with no server; swaps to the Postgres checkpointer at scale |
+| **langgraph** | The second runtime: state graph, checkpointing, `interrupt()` / `Command(resume=...)`, subgraphs, supervisor topologies |
+| **langgraph-checkpoint-sqlite** | Checkpoint persistence with no server |
 
-The native runtime depends on **none** of this — it needs only Pydantic. That is deliberate: Phase 1 ships an agent loop with no orchestration dependency at all. Reasoning: [ADR-002](decisions.md#adr-002--two-runtimes-behind-one-protocol).
+The native runtime depends on **none** of this — it needs only Pydantic, and it is the default. That is deliberate: there is an agent loop with no orchestration dependency at all. Reasoning: [ADR-002](decisions.md#adr-002--two-runtimes-behind-one-protocol).
 
 *Rejected:*
 
@@ -254,12 +193,12 @@ The **server** is hand-rolled over JSON-RPC 2.0 — the wire format is the subje
 
 | Package | Serves |
 | --- | --- |
-| **openai** | OpenAI, and — pointed at a different `base_url` — Groq, OpenRouter and Ollama's compatibility endpoint |
+| **openai** | OpenAI, and — pointed at a different `base_url` — Groq and OpenRouter |
 | **anthropic** | Native Messages API |
 | **google-genai** | Native Gemini API (`from google import genai`) |
-| **ollama** | Native local endpoint, including model management and embeddings |
+| **ollama** | Native local endpoint, for answers and embeddings |
 
-One SDK covers four backends because they share a wire format. Full reasoning: [models.md §3](models.md#3-the-provider-catalogue) and [ADR-017](decisions.md#adr-017--one-compatibility-adapter-plus-native-adapters-where-they-pay).
+One SDK covers three backends because they share a wire format. Full reasoning: [models.md §3](models.md#3-the-provider-catalogue) and [ADR-017](decisions.md#adr-017--one-compatibility-adapter-plus-native-adapters-where-they-pay).
 
 **Token estimation.** The budget guard must estimate cost *before* a call, which needs an input token count before the provider reports one. Foreman uses a character-based approximation with a safety margin rather than adding a tokeniser dependency — over-estimating is safe, since the consequence is a slightly conservative ceiling. Exact counts come from the response and are what gets recorded.
 
@@ -268,14 +207,16 @@ One SDK covers four backends because they share a wire format. Full reasoning: [
 | Package | Role |
 | --- | --- |
 | **numpy** | Dense vectors and cosine similarity |
-| **rank-bm25** | Sparse retrieval, fed by Foreman's own tokeniser (the one that keeps `WDG-003-A` distinct from `WDG-003-B`) |
 | **pypdf** | PDF text extraction |
 | **pdfplumber** | PDF **table** extraction — a price list flattened into prose loses the row/column relationship that made it useful |
 
-**Embeddings** come from the provider layer, not from a separate dependency. The mock uses a fixed hash-based embedding, so search tests give the same answer every time, offline. Development uses a local embedding model in Ollama. A hosted embedding endpoint is used when one is configured. Embeddings are cached by content hash and are permanently valid for a given model, so switching embedding models means a full re-index — which is why the model identifier is stored alongside every vector.
+**BM25** has no package. It is our own, because it must count words over what the caller may see and nothing else ([ADR-018](decisions.md#adr-018--our-own-bm25-over-what-the-caller-may-see)).
+
+**Embeddings** come from the provider layer, not from a separate dependency. The default is a fixed hash of letter groups, so search tests give the same answer every time, offline. `FOREMAN_EMBEDDING_MODEL` names a local model in Ollama to use instead. No hosted embedding is used, so documents stay on this machine. Embeddings are cached by content hash and are permanently valid for a given model, so switching embedding models means a full re-index — which is why the model identifier is stored alongside every vector.
 
 *Rejected:*
 
+- **rank-bm25** — it weighs words over the whole collection, which lets a hidden document change a ranking.
 - **LlamaIndex, LangChain retrievers** — writing the hybrid search in fifty lines is the point ([ADR-004](decisions.md#adr-004--hybrid-retrieval-instead-of-a-vector-database)).
 - **sentence-transformers** — pulls in PyTorch, hundreds of megabytes, for something the provider layer already does.
 - **A managed vector database** — the interface is there; pgvector is the drop-in replacement.
@@ -289,7 +230,7 @@ One SDK covers four backends because they share a wire format. Full reasoning: [
 | **psycopg[binary]** + **pgvector** | Persistent vector index when the in-memory one is outgrown |
 | **neo4j** | Cypher traversal for GraphRAG; in-memory graph is the default |
 
-The run store is **SQLite via the standard library** at small scale and Postgres via psycopg at larger scale. No ORM: the schema is small, the queries are explicit, and an ORM here would be indirection without payoff. Migrations arrive with the Postgres run store in Phase 5.
+The run store is **SQLite via the standard library**, and there is no other. A Postgres one is what a second process would need first ([scalability.md §8](scalability.md#8-scaling-out)). No ORM: the schema is small, the queries are explicit, and an ORM here would be indirection without payoff.
 
 *Rejected:*
 
@@ -303,7 +244,7 @@ The run store is **SQLite via the standard library** at small scale and Postgres
 | --- | --- |
 | **opentelemetry-sdk** | Span creation in a standard format, so no single backend is essential |
 | **opentelemetry-exporter-otlp** | Export to any OTLP collector |
-| **langfuse** | LLM-native backend: generations with tokens and cost, prompt versions, scores, datasets. Self-hosted via compose, so the zero-budget constraint holds. |
+| **langfuse** | Attaches scores to traces. The traces themselves go there over OTLP ([ADR-020](decisions.md#adr-020--traces-leave-as-otlp-not-through-the-langfuse-sdk)). Self-hosted via compose, so the zero-budget constraint holds. |
 
 The **JSONL sink is in the base package**, not this group. Tracing must work with nothing installed, because a dropped trace is never acceptable — see [observability.md §3](observability.md#3-opentelemetry-and-langfuse).
 
@@ -318,6 +259,7 @@ The **JSONL sink is in the base package**, not this group. Tracing must work wit
 | **ruff** | Lint **and** format, replacing flake8, isort, black and several plugins |
 | **mypy** | `--strict`, enforced in CI |
 | **import-linter** | Enforces the architectural layering contracts in §5 |
+| **pre-commit** | Runs the fast checks and the secret scan before each commit |
 
 *Rejected:*
 
@@ -334,11 +276,13 @@ The **JSONL sink is in the base package**, not this group. Tracing must work wit
 | --- | --- | --- | --- | --- |
 | Mock | — | — | — | MOCK |
 | Ollama | `ollama` | `http://localhost:11434` | — | SMALL |
-| Groq | `openai` | `https://api.groq.com/openai/v1` | `GROQ_API_KEY` | SMALL |
-| OpenRouter | `openai` | `https://openrouter.ai/api/v1` | `OPENROUTER_API_KEY` | SMALL or LARGE |
-| OpenAI | `openai` | default | `OPENAI_API_KEY` | LARGE |
-| Anthropic | `anthropic` | default | `ANTHROPIC_API_KEY` | LARGE |
-| Google | `google-genai` | default | `GEMINI_API_KEY` | LARGE |
+| Groq | `openai` | `https://api.groq.com/openai/v1` | `FOREMAN_GROQ_API_KEY` | SMALL |
+| OpenRouter | `openai` | `https://openrouter.ai/api/v1` | `FOREMAN_OPENROUTER_API_KEY` | SMALL or LARGE |
+| OpenAI | `openai` | default | `FOREMAN_OPENAI_API_KEY` | LARGE |
+| Anthropic | `anthropic` | default | `FOREMAN_ANTHROPIC_API_KEY` | LARGE |
+| Google | `google-genai` | default | `FOREMAN_GOOGLE_API_KEY` | LARGE |
+
+The tier column is where each one is usual. Any of them can serve either tier, and the names in the settings decide.
 
 **A provider with no key present is skipped, not an error.** That is what makes the default configuration resolve to the mock on a clean clone with no `.env`. Selection, chains and fallback: [models.md §4](models.md#4-routing-and-provider-selection).
 
@@ -351,9 +295,9 @@ All via `docker compose`, all with a tested in-process fallback.
 | Service | Image | Enables | Fallback |
 | --- | --- | --- | --- |
 | Ollama | `ollama/ollama` | Local inference and embeddings | Mock provider |
-| Neo4j | `neo4j:5-community` | Cypher traversal | In-memory graph |
-| Postgres + pgvector | `pgvector/pgvector:pg16` | Persistent vectors, run store, checkpoints | numpy index, SQLite |
-| Langfuse | `langfuse/langfuse` | Trace UI, datasets, scores | JSONL traces plus the CLI viewer |
+| Neo4j | `neo4j:5.26-community` | Cypher traversal | In-memory graph |
+| Postgres + pgvector | `pgvector/pgvector:0.8.7-pg17` | The document index | SQLite, with numpy |
+| Langfuse | `langfuse/langfuse:4`, and the Postgres, ClickHouse, Redis and MinIO it needs | Trace UI, scores | JSONL traces plus the CLI viewer |
 
 None is required for `uv run pytest` to pass.
 
@@ -361,22 +305,23 @@ None is required for `uv run pytest` to pass.
 
 ## 9. Environment variables
 
-All prefixed `FOREMAN_` except provider keys, which keep their conventional names so existing shell setups work. Full list in `.env.example`; none is required.
+All prefixed `FOREMAN_`, the provider keys too. A key that is already in your shell for another program is therefore never used, or billed, by accident. These are the main ones; the full list is in `.env.example`, and none is required.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `FOREMAN_ENV` | `dev` | Environment profile |
 | `FOREMAN_TIER_SMALL` | `["mock"]` | Provider chain for the SMALL tier |
 | `FOREMAN_TIER_LARGE` | `["mock"]` | Provider chain for the LARGE tier |
-| `FOREMAN_RUNTIME` | `native` | `native` or `graph` |
+| `FOREMAN_RUNTIME` | `native` | `native` or `langgraph` |
+| `FOREMAN_PATTERN` | `react` | `react`, `plan_execute`, `reflect` or `route` |
 | `FOREMAN_MAX_COST_PER_RUN_CENTS` | `10` | Per-run budget ceiling |
 | `FOREMAN_MAX_COST_PER_DAY_CENTS` | `100` | Daily ceiling |
-| `FOREMAN_KILL_SWITCH` | `false` | Disables all hosted inference |
+| `FOREMAN_KILL_SWITCH` | `false` | Stops every model, the local one too. `foreman hosted disable` stops only the hosted ones |
 | `FOREMAN_ENABLE_GRAPH_STORE` | `false` | Neo4j instead of in-memory |
 | `FOREMAN_ENABLE_PGVECTOR` | `false` | pgvector instead of numpy |
 | `FOREMAN_ENABLE_LANGFUSE` | `false` | Langfuse export in addition to JSONL |
-| `OLLAMA_BASE_URL` | `http://localhost:11434` | Local endpoint |
-| `OPENAI_API_KEY` … `GEMINI_API_KEY` | unset | Provider credentials; absent means that provider is skipped |
+| `FOREMAN_OLLAMA_BASE_URL` | `http://localhost:11434` | Local endpoint |
+| `FOREMAN_OPENAI_API_KEY` … `FOREMAN_GOOGLE_API_KEY` | unset | Provider credentials; absent means that provider is skipped |
 
 ---
 
@@ -396,14 +341,15 @@ Pinning the model version causes the most trouble, and it is not something a pac
 
 ## 11. Licence posture
 
-Foreman is MIT. Every dependency must be permissive — MIT, BSD or Apache-2.0 — so the combined work stays MIT-licensable.
+Foreman is MIT. Dependencies are permissive — MIT, BSD, Apache-2.0 and the like — with the exceptions below. `tests/test_dependencies.py` reads the licence of every installed package and fails on any other copyleft one.
 
-| Note | Detail |
-| --- | --- |
-| Base and dev dependencies | MIT / BSD / Apache-2.0 throughout |
-| **Neo4j Community** | GPLv3, but it is a **service reached over the network** via the Apache-2.0 Python driver — no linking, no derivative work. Optional in any case. |
-| Copyleft in the dependency tree | Not permitted. A licence check runs in CI. |
-| Model weights | Not redistributed. Ollama models carry their own licences, which the user accepts on pull. |
+| Exception | Licence | Why it is acceptable |
+| --- | --- | --- |
+| **psycopg** | LGPL-3.0 | Used as a separate, unmodified library, and only in the optional `pgvector` group. The container image contains it, with its licence text. Somebody who cannot accept that leaves the group out |
+| certifi, meteorjson, pathspec, hypothesis | MPL-2.0 | Covers changes to their own files, and there are none. The last two are development tools |
+| **Neo4j Community** | GPLv3 | A **service reached over the network** via the Apache-2.0 Python driver — no linking, no derivative work. Optional in any case |
+
+Model weights are not redistributed. Ollama models carry their own licences, which the user accepts on pull.
 
 ---
 
@@ -412,12 +358,12 @@ Foreman is MIT. Every dependency must be permissive — MIT, BSD or Apache-2.0 �
 | Control | Mechanism |
 | --- | --- |
 | Reproducible installs | `uv.lock` with hashes; CI asserts freshness |
-| Vulnerability scanning | Dependency audit in CI, blocking on high severity |
+| Vulnerability scanning | `uv audit` in CI, blocking on any known vulnerability. One is let through until it has a fix: it is in a part of Pillow that nothing here calls |
 | Automated updates | Dependabot, grouped, reviewed like any other change |
-| Secret scanning | Pre-commit hook plus CI |
+| Secret scanning | gitleaks, before each commit and in CI |
 | Container provenance | Pinned base image digests; non-root user; multi-stage so build tooling never ships |
-| Minimal attack surface | Three base packages; each group is an explicit decision to add surface |
-| Pinned CI actions | GitHub Actions pinned by commit SHA, not by tag |
+| Minimal attack surface | Four base packages; each group is an explicit decision to add surface |
+| Pinned CI actions | GitHub Actions pinned by commit SHA, not by tag. A test checks it |
 
 The last row matters more than it looks: a mutable tag on a third-party action is arbitrary code execution in your CI, retroactively.
 
@@ -436,7 +382,7 @@ Each considered and declined for a stated reason. Fuller treatment in [ADR-016](
 | sentence-transformers | Provider embeddings | Avoids a PyTorch-sized dependency for something already available |
 | Celery / RQ / Arq | `asyncio` queues | Matches the scale; the swap is documented in [scalability.md §8](scalability.md#8-scaling-out) |
 | Redis | In-process state | Named as the scale-out swap for rate limiting and checkpoints, not a default |
-| Airflow / Prefect / Dagster | The agent, and scripts | The agent *is* the orchestrator; ingestion is a batch script |
+| Airflow / Prefect / Dagster | The agent, and commands | The agent *is* the orchestrator; ingestion is a command |
 | SQLAlchemy / Alembic | Explicit SQL | Small schema; deferred rather than rejected |
 | pandas | DuckDB + PyArrow | Aggregation belongs in SQL |
 | Poetry / pip-tools / PDM | uv | [ADR-009](decisions.md#adr-009--uv-for-packaging) |
@@ -454,10 +400,10 @@ Each considered and declined for a stated reason. Fuller treatment in [ADR-016](
 | Read the code and run the tests | `uv sync && uv run pytest` |
 | Run a CLI scenario | `uv sync && uv run foreman run --scenario happy-path` |
 | Work on retrieval | `uv sync --group rag` |
-| Run the MCP server | `uv sync --group mcp && uv run python -m mcp_server` |
-| Serve the API | `uv sync --group api && uv run uvicorn api.main:app --reload` |
-| Use the durable runtime | `uv sync --group graph` |
-| Call a real model | `uv sync --group models`, set one provider key |
+| Run the MCP server | `uv sync --group mcp && uv run python -m foreman.mcp_server` |
+| Serve the API | `uv sync --group api && uv run foreman serve` |
+| Use the LangGraph runtime | `uv sync --group graph`, set `FOREMAN_RUNTIME=langgraph` |
+| Call a real model | `uv sync --group models`, then the settings in [models.md](models.md) §4 |
 | See traces and KPIs | `uv sync --group obs` |
 | Everything | `uv sync --all-groups && docker compose up -d` |
 | Reproduce CI exactly | `uv sync --locked --all-groups` |

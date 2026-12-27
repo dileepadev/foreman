@@ -1,0 +1,229 @@
+# Foreman, and the services it can use. All of them are optional, Foreman included:
+#
+#   docker compose up -d                 everything
+#   docker compose up -d foreman         the service alone, which needs nothing else
+#   docker compose up -d postgres        one service, for a Foreman that runs outside Docker
+#
+# Starting a service does not make Foreman use it. Switch it on in .env, for example with
+# FOREMAN_ENABLE_PGVECTOR=true. Docker Compose reads the same .env.
+#
+# Every port is open to this machine only. The passwords below are not secrets: they are
+# defaults for a stack nobody else can reach. Set FOREMAN_LOCAL_PASSWORD before keeping
+# anything real in it.
+
+name: foreman
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: 10m, max-file: "3" }
+
+services:
+  foreman:
+    build: .
+    image: foreman:local
+    restart: unless-stopped
+    logging: *logging
+    ports: ["127.0.0.1:${FOREMAN_PORT:-8000}:8000"]
+    env_file: [{ path: .env, required: false }]
+    # These win over .env, where the same names point at this machine and not at a container.
+    environment:
+      FOREMAN_ENV: prod
+      FOREMAN_RUN_STORE_URL: sqlite:////data/foreman.db
+      FOREMAN_TRACE_DIR: /data/traces
+      FOREMAN_WAREHOUSE_DIR: /data/warehouse
+      FOREMAN_AUDIT_LOG: /data/audit.jsonl
+      FOREMAN_OLLAMA_BASE_URL: http://ollama:11434
+      FOREMAN_PGVECTOR_URL: postgresql://foreman:${FOREMAN_LOCAL_PASSWORD:-local-only}@postgres:5432/foreman
+      FOREMAN_NEO4J_URL: bolt://neo4j:7687
+      FOREMAN_NEO4J_USER: neo4j
+      FOREMAN_NEO4J_PASSWORD: ${FOREMAN_LOCAL_PASSWORD:-local-only}
+      FOREMAN_LANGFUSE_HOST: http://langfuse:3000
+      FOREMAN_LANGFUSE_PUBLIC_KEY: pk-lf-local
+      FOREMAN_LANGFUSE_SECRET_KEY: sk-lf-${FOREMAN_LOCAL_PASSWORD:-local-only}
+    volumes: ["foreman:/data"]
+    # Longer than the service needs to put its runs down.
+    stop_grace_period: 30s
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  # The vector index. Without it, the index is in SQLite and searched with numpy.
+  postgres:
+    image: pgvector/pgvector:0.8.7-pg17@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd
+    restart: unless-stopped
+    logging: *logging
+    ports: ["127.0.0.1:${FOREMAN_POSTGRES_PORT:-5432}:5432"]
+    environment:
+      POSTGRES_USER: foreman
+      POSTGRES_DB: foreman
+      POSTGRES_PASSWORD: ${FOREMAN_LOCAL_PASSWORD:-local-only}
+    volumes: ["postgres:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "foreman"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # The supply graph. Without it, the graph is in memory.
+  neo4j:
+    image: neo4j:5.26-community@sha256:1d8d184679210c332c1ce719bc6b4d17dbed03ee80c419d0c10296fe6ecf3fd5
+    restart: unless-stopped
+    logging: *logging
+    ports:
+      - "127.0.0.1:${FOREMAN_NEO4J_PORT:-7687}:7687"
+      - "127.0.0.1:${FOREMAN_NEO4J_UI_PORT:-7474}:7474"
+    environment:
+      NEO4J_AUTH: neo4j/${FOREMAN_LOCAL_PASSWORD:-local-only}
+      NEO4J_server_memory_heap_max__size: 512m
+      NEO4J_server_memory_pagecache_size: 128m
+      NEO4J_dbms_usage__report_enabled: "false"
+    volumes: ["neo4j:/data"]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:7474"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  # Models on this machine. Fetch one with: docker compose exec ollama ollama pull qwen3:4b-instruct
+  ollama:
+    image: ollama/ollama:0.40.22@sha256:d7edb5650ebf7affccf385e66c64dd65c73bb4d49b8d56f9d1250f5873ffcc06
+    restart: unless-stopped
+    logging: *logging
+    ports: ["127.0.0.1:${FOREMAN_OLLAMA_PORT:-11434}:11434"]
+    volumes: ["ollama:/root/.ollama"]
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  # Traces in a browser, at http://localhost:3000. Without it, they are JSONL files that
+  # `foreman trace` shows. Sign in as local@example.com with FOREMAN_LOCAL_PASSWORD.
+  langfuse:
+    image: docker.langfuse.com/langfuse/langfuse:4.105.0@sha256:e624f3c74093c8c3824adae1e2aca9e671f4a570fd77a514b83702ae8322a2b7
+    restart: unless-stopped
+    logging: *logging
+    ports: ["127.0.0.1:${FOREMAN_LANGFUSE_PORT:-3000}:3000"]
+    depends_on:
+      <<: &langfuse-needs
+        langfuse-db: { condition: service_healthy }
+        langfuse-clickhouse: { condition: service_healthy }
+        langfuse-redis: { condition: service_healthy }
+        langfuse-files: { condition: service_healthy }
+      # The web server only accepts traces. The worker is what stores them.
+      langfuse-worker: { condition: service_started }
+    environment: &langfuse-environment
+      # Listen on every address in the container, or its own health check cannot reach it.
+      HOSTNAME: 0.0.0.0
+      NEXTAUTH_URL: http://localhost:${FOREMAN_LANGFUSE_PORT:-3000}
+      NEXTAUTH_SECRET: ${FOREMAN_LOCAL_PASSWORD:-local-only}
+      SALT: ${FOREMAN_LOCAL_PASSWORD:-local-only}
+      # 64 hexadecimal digits. Langfuse encrypts the credentials it is given with this.
+      ENCRYPTION_KEY: ${FOREMAN_LANGFUSE_ENCRYPTION_KEY:-0000000000000000000000000000000000000000000000000000000000000000}
+      DATABASE_URL: postgresql://langfuse:${FOREMAN_LOCAL_PASSWORD:-local-only}@langfuse-db:5432/langfuse
+      CLICKHOUSE_URL: http://langfuse-clickhouse:8123
+      CLICKHOUSE_MIGRATION_URL: clickhouse://langfuse-clickhouse:9000
+      CLICKHOUSE_USER: langfuse
+      CLICKHOUSE_PASSWORD: ${FOREMAN_LOCAL_PASSWORD:-local-only}
+      CLICKHOUSE_CLUSTER_ENABLED: "false"
+      REDIS_HOST: langfuse-redis
+      REDIS_PORT: "6379"
+      REDIS_AUTH: ${FOREMAN_LOCAL_PASSWORD:-local-only}
+      LANGFUSE_S3_EVENT_UPLOAD_BUCKET: langfuse
+      LANGFUSE_S3_EVENT_UPLOAD_REGION: auto
+      LANGFUSE_S3_EVENT_UPLOAD_ENDPOINT: http://langfuse-files:9000
+      LANGFUSE_S3_EVENT_UPLOAD_ACCESS_KEY_ID: langfuse
+      LANGFUSE_S3_EVENT_UPLOAD_SECRET_ACCESS_KEY: ${FOREMAN_LOCAL_PASSWORD:-local-only}
+      LANGFUSE_S3_EVENT_UPLOAD_FORCE_PATH_STYLE: "true"
+      TELEMETRY_ENABLED: "false"
+      LANGFUSE_INIT_ORG_ID: local
+      LANGFUSE_INIT_PROJECT_ID: foreman
+      LANGFUSE_INIT_PROJECT_PUBLIC_KEY: pk-lf-local
+      LANGFUSE_INIT_PROJECT_SECRET_KEY: sk-lf-${FOREMAN_LOCAL_PASSWORD:-local-only}
+      LANGFUSE_INIT_USER_EMAIL: local@example.com
+      LANGFUSE_INIT_USER_NAME: Local
+      LANGFUSE_INIT_USER_PASSWORD: ${FOREMAN_LOCAL_PASSWORD:-local-only}
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:3000/api/public/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  langfuse-worker:
+    image: docker.langfuse.com/langfuse/langfuse-worker:4.105.0@sha256:7f25047285bf1dc7f3e76bcf58cf96f8875543499595a4440819983f0d09823a
+    restart: unless-stopped
+    logging: *logging
+    depends_on: *langfuse-needs
+    environment: *langfuse-environment
+
+  langfuse-db:
+    image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      POSTGRES_USER: langfuse
+      POSTGRES_DB: langfuse
+      POSTGRES_PASSWORD: ${FOREMAN_LOCAL_PASSWORD:-local-only}
+    volumes: ["langfuse-db:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "langfuse"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  langfuse-clickhouse:
+    image: clickhouse/clickhouse-server:26.3.62.3@sha256:de3e47c64078aa196dae2349e048fc98ba81947f651f5c20e06e46baea8ae40a
+    restart: unless-stopped
+    logging: *logging
+    user: "101:101"
+    environment:
+      CLICKHOUSE_DB: default
+      CLICKHOUSE_USER: langfuse
+      CLICKHOUSE_PASSWORD: ${FOREMAN_LOCAL_PASSWORD:-local-only}
+    volumes: ["langfuse-clickhouse:/var/lib/clickhouse"]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8123/ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  langfuse-redis:
+    image: redis:7.4.12@sha256:19f8c410eb398a34e767a57c9fd37cb9fb6e8c7b34439db8e8b856d861c10669
+    restart: unless-stopped
+    logging: *logging
+    command: ["redis-server", "--requirepass", "${FOREMAN_LOCAL_PASSWORD:-local-only}", "--maxmemory-policy", "noeviction"]
+    environment:
+      REDISCLI_AUTH: ${FOREMAN_LOCAL_PASSWORD:-local-only}
+    volumes: ["langfuse-redis:/data"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  langfuse-files:
+    image: cgr.dev/chainguard/minio@sha256:c993248207127cc1e7d551822093bfc1c23b11b23fa27dea9b97544de95571b7
+    restart: unless-stopped
+    logging: *logging
+    entrypoint: ["sh", "-c", "mkdir -p /data/langfuse && exec minio server --address :9000 /data"]
+    environment:
+      MINIO_ROOT_USER: langfuse
+      MINIO_ROOT_PASSWORD: ${FOREMAN_LOCAL_PASSWORD:-local-only}
+    volumes: ["langfuse-files:/data"]
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  foreman:
+  postgres:
+  neo4j:
+  ollama:
+  langfuse-db:
+  langfuse-clickhouse:
+  langfuse-redis:
+  langfuse-files:

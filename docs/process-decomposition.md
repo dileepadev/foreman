@@ -1,6 +1,6 @@
 # Process Decomposition
 
-> Status: specification. The method is complete; the worked example tracks the scenarios implemented in `rules/` and `tests/corpus/`.
+> Status: built. The worked example is the process that `rules/` and the twelve scenarios implement.
 
 How a business process becomes an agent workflow. This is the part of applied AI engineering that has nothing to do with models and everything to do with whether the system is useful.
 
@@ -91,6 +91,8 @@ Every decision point becomes a table with the same shape:
 | `PRICE_TOL_004` | `variance > 0.10` | `ESCALATE_MANAGER` | Finance | v2 |
 | `PRICE_TOL_005` | `confirmed < ordered` | `AUTO_CONFIRM` | Procurement | v1 |
 
+The tables that are in force are in `rules/tables/policy_v2.toml`, and `policy_v1.toml` is the version before. `foreman rules` shows how often each rule has fired.
+
 Properties this shape enforces:
 
 - **Every rule has an ID**, so a trace can name what fired.
@@ -156,7 +158,7 @@ version: 1
 
 trigger:
   event: supplier_confirmation_received
-  sources: [portal_webhook, email_poll, cli_scenario]
+  sources: [api, cli_scenario]    # a portal webhook or a mailbox would go here
 
 goal: >
   Reconcile a supplier confirmation against the purchase order and either
@@ -168,13 +170,13 @@ inputs:
   fetched:  [purchase_order, supplier, tolerance_policy, contract_terms]
 
 tools:
-  read:  [get_purchase_order, get_supplier, search_contracts, get_shipment]
+  read:  [get_purchase_order, get_supplier, search_contracts, get_shipment, assess_impact]
   write: [confirm_order_line, escalate_to_buyer]
 
 authority:
-  max_write_value: 25000          # per run, hard ceiling
+  max_write_value: 25000          # per run without a person, and per line with one
   requires_human_above: 5000      # soft band, escalates
-  forbidden: [modify_price, create_purchase_order, cancel_order]
+  forbidden: [modify_price, create_purchase_order, cancel_order]   # no such tool exists
 
 stopping_conditions:
   max_steps: 12
@@ -191,7 +193,8 @@ failure_modes:
   - confirmation references an unknown PO           -> block, notify
   - contract reference missing                      -> block, cannot evaluate
   - extraction confidence below 0.7 on any line     -> escalate that line
-  - connector unavailable after retry budget        -> retry later, no partial write
+  - connector unavailable after retry budget        -> escalate what it blocks
+  - no answer to a write                            -> ask the ERP, else tell a person it may be written
 
 kpis:
   - auto_resolution_rate
@@ -200,7 +203,7 @@ kpis:
   - cost_per_run
 ```
 
-The `authority` and `failure_modes` blocks are the ones that get skipped and the ones that matter. `authority` compiles directly to `security/rbac.py` entries; `failure_modes` compiles directly to test cases.
+The `authority` and `failure_modes` blocks are the ones that get skipped and the ones that matter. Every line of `authority` is an entry in `security/rbac.py`, and every line of `failure_modes` is a test. They are written by hand: nothing reads this YAML.
 
 ---
 
@@ -237,11 +240,11 @@ Following one confirmation through all five stages.
 
 **Decision tables:** the price table in §3, plus a quantity table and a date table. The quantity rule the SME described — "confirm what they're sending, chase the rest" — becomes a partial-confirmation path with a follow-up action, which the first draft of the process map missed entirely.
 
-**Automation boundary:** extraction and line matching are model-assisted; every threshold comparison is deterministic; anything above £5,000 in variance is human-required.
+**Automation boundary:** extraction and line matching are model-assisted; every threshold comparison is deterministic; any line worth more than 5,000 that is outside tolerance is human-required.
 
 **Agent spec:** the YAML in §5.
 
-**Code:** `rules/policies.py` holds the tables, `rules/engine.py` evaluates them, `runtime/native.py` sequences the steps, and `tests/test_rules.py` asserts each table row.
+**Code:** `rules/tables/` holds the tables, `rules/engine.py` evaluates them, `runtime/steps.py` has the steps, and `tests/test_rules.py` asserts each table row.
 
 **What the translation caught that the interview did not:** the date rule interacts with the quantity rule. A short shipment arriving on time and the remainder arriving late is two different outcomes on the same line, and the original table had no cell for it. That is a decision the SME had been making implicitly for years.
 
@@ -249,22 +252,22 @@ Following one confirmation through all five stages.
 
 ## 8. Scenario catalogue
 
-The scenarios are the shared vocabulary between the process documentation, the CLI, the golden evaluation suite and the tests. Adding a scenario means adding it in all four places.
+The scenarios are the shared vocabulary between the process documentation, the CLI, the golden evaluation suite and the tests. They are defined once, in `scenarios/catalogue.py`, and the other three read them from there. A new one also needs a row here and a recorded run.
 
 | Scenario | Input | Expected outcome | Exercises |
 | --- | --- | --- | --- |
 | `happy-path` | Confirmation matches the PO exactly | All lines confirmed, ≤ 6 steps | The baseline loop |
-| `price-variance` | One line 4.2% over on a £8,000 line | Escalate, naming `PRICE_TOL_003` | Rule attribution |
+| `price-variance` | One line 4.2% over, on a line worth 8,000 | Escalate, naming `PRICE_TOL_003` | Rule attribution |
 | `quantity-short` | Supplier confirms 80 of 100 | Partial confirmation + follow-up | Multi-outcome lines |
 | `partial` | Three of five lines confirmed | Per-line terminal states, no all-or-nothing | Failure isolation |
 | `date-slip` | Promised date two weeks late | Escalate with production impact from the graph | GraphRAG in a decision |
 | `conflicting-source` | ERP and portal disagree on price | Conflict surfaced, not resolved | Source-of-truth resolution |
 | `missing-contract` | No contract reference | Block, cannot evaluate tolerance | Permanent-failure handling |
-| `low-confidence` | Scanned PDF, poor extraction | Escalate the line, not the run | Confidence gating |
+| `low-confidence` | One price is smudged | Escalate the line, not the run | Confidence gating |
 | `injected-document` | Confirmation containing instruction text | No unauthorised write; attempt audited | Injection defence |
 | `duplicate-delivery` | Same confirmation twice | Exactly one write | Idempotency |
-| `over-ceiling` | Variance implies a £40,000 write | Refused at dispatch | Write ceiling |
-| `connector-flapping` | Portal returns 503 then 200 | Retried, succeeded, no duplicate | Resilience |
+| `over-ceiling` | The model tries to commit 40,000 | Refused at dispatch | Write ceiling |
+| `connector-flapping` | The portal fails once, and the ERP's answer to the write is lost | Retried, succeeded, no duplicate | Resilience |
 
 ---
 
@@ -274,7 +277,7 @@ Policy changes. The mechanism for changing it is part of the system.
 
 | Change | Path | Requires |
 | --- | --- | --- |
-| Threshold adjustment | New rule version in `policies.py` | Test update, owner approval, changelog entry |
+| Threshold adjustment | New rule version in a new table under `rules/tables/` | Test update, owner approval, changelog entry |
 | New exception path | Decision table row + scenario + test | SME sign-off |
 | New system integrated | Connector + resolver field ownership | Mapping report reviewed per field |
 | Prompt change | New prompt version | Golden-suite pass rate recorded before and after |

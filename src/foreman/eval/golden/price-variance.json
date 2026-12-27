@@ -1,0 +1,23 @@
+{
+  "status": "ESCALATED",
+  "stop_reason": "COMPLETED",
+  "steps": [
+    "gather: get_purchase_order(), get_supplier(), get_shipment()",
+    "extract",
+    "reconcile",
+    "act: search_contracts(), confirm_order_line(L2)",
+    "act: escalate_to_buyer(L1)"
+  ],
+  "lines": {
+    "L1": "ESCALATED by PRICE_TOL_003 v3",
+    "L2": "CONFIRMED by PRICE_TOL_001 v3"
+  },
+  "written": {
+    "L2": [
+      200,
+      "1.10"
+    ]
+  },
+  "tokens": 8129,
+  "cost_cents": "0"
+}

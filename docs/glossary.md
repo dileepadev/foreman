@@ -51,7 +51,7 @@ Domain and platform vocabulary, so the documents and the code use words the same
 | **Sparse retrieval / BM25** | Term-frequency ranking. Strong on exact tokens, weak on vocabulary mismatch. |
 | **Hybrid retrieval** | Both, fused. Necessary because each fails where the other succeeds. |
 | **RRF** | Reciprocal Rank Fusion — combines rankings by position, avoiding incomparable score scales. |
-| **Re-ranking** | A cross-encoder pass over candidates. Higher precision, one model call per candidate. |
+| **Re-ranking** | A cross-encoder pass over candidates. Higher precision, one model call per candidate. There is a place for one, and none ships. |
 | **ACL pre-filter** | Applying permissions before scoring, so the caller's world contains only what they may see. |
 | **Grounded generation** | Every claim traceable to a cited source. |
 | **Groundedness** | The measured proportion of claims actually supported by their citations. |
@@ -62,12 +62,12 @@ Domain and platform vocabulary, so the documents and the code use words the same
 | Term | Definition |
 | --- | --- |
 | **LLM** | Large language model. Used here for judgement, ambiguity and human-facing output. |
-| **SLM** | Small language model, roughly 1–8B. Used for classification, extraction and routing — about 80% of calls. |
+| **SLM** | Small language model, roughly 1–8B. Used for extraction and ordinary lines — 63% of the calls in the golden suite. |
 | **Frontier model** | A large hosted model accessed by API. |
 | **Local model** | A model running on the developer's machine, typically via Ollama. Zero marginal cost, total privacy. |
 | **Provider** | An implementation of the inference interface: mock, local Ollama, or a hosted vendor. |
 | **Provider capabilities** | What a provider actually supports — tools, structured output, streaming, prompt caching, cost reporting. Declared, so the router never dispatches a step a provider cannot serve. |
-| **OpenAI-compatible** | Speaks `POST /v1/chat/completions`. True of OpenAI, Groq, OpenRouter and Ollama, so one adapter covers all four. |
+| **OpenAI-compatible** | Speaks `POST /v1/chat/completions`. One adapter covers OpenAI, Groq and OpenRouter. Ollama speaks it too, but gets an adapter of its own ([ADR-017](decisions.md#adr-017--one-compatibility-adapter-plus-native-adapters-where-they-pay)). |
 | **Provider chain** | The ordered list of providers a tier resolves to. Tried in order; unconfigured, broken, incapable or over-budget providers are skipped. |
 | **Fallback** | Moving to the *next provider* in the chain. Distinct from a retry, which re-attempts the same one. |
 | **Reported vs computed cost** | Some providers return spend in the response; for the rest it is computed from a versioned price table. |
@@ -77,7 +77,7 @@ Domain and platform vocabulary, so the documents and the code use words the same
 | **Structured output** | Model output constrained to a schema and validated before use. |
 | **Repair loop** | Feeding a validation error back to the model to correct its output. Bounded at two attempts. |
 | **Extraction confidence** | Per-field confidence in an extracted value, used to gate escalation. |
-| **Prompt version** | An immutable prompt with a recorded golden-suite pass rate. Never edited in place. |
+| **Prompt version** | An immutable prompt. Never edited in place: a change is a new version. |
 | **Canary prompt** | A fixed prompt with a known-stable answer, run daily to detect a silently changed model. |
 
 ## Protocol
@@ -123,6 +123,7 @@ Domain and platform vocabulary, so the documents and the code use words the same
 | Term | Definition |
 | --- | --- |
 | **Trace** | The append-only record of everything a run did, including why. Three consumers depend on its schema. |
+| **Possibly written** | A write that was sent and never answered. Neither a success nor a failure, and a person is told so. |
 | **Span** | One unit within a trace: a step, tool call, model call, rule evaluation, retrieval or guardrail check. |
 | **Golden trace** | A recorded run replayed as property assertions. |
 | **Property assertion** | An assertion about a trajectory rather than an exact output — "never called `confirm_order_line`". |
@@ -134,7 +135,7 @@ Domain and platform vocabulary, so the documents and the code use words the same
 | **Drift** | Degradation over time with no code change — input mix, model version, or supplier document formats. |
 | **PSI** | Population Stability Index, for detecting input distribution drift. |
 | **Medallion** | Bronze (raw) → silver (conformed) → gold (aggregated) warehouse layering. |
-| **Evaluation gate** | A CI check that blocks a merge on golden-suite, cost or latency regression. |
+| **Evaluation gate** | A CI check that blocks a merge when a golden scenario breaks or a run needs many more tokens or steps. |
 
 ## Concurrency
 

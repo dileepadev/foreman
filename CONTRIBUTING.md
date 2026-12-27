@@ -54,10 +54,12 @@ uv sync --all-groups
 # Run the test suite
 uv run pytest
 
-# Lint, format, and type-check - all three must pass before you open a PR
+# Lint, format, types, architecture and the golden scenarios - all must pass before you open a PR
 uv run ruff check .
 uv run ruff format .
-uv run mypy
+uv run mypy src scripts tests
+uv run lint-imports
+uv run foreman eval
 ```
 
 ### Code Style

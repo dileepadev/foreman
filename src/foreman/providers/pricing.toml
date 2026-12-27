@@ -1,0 +1,131 @@
+# What each model costs, and the few facts about it that a request depends on.
+#
+# Prices are US dollars per million tokens, from each vendor's own price page. They change
+# far more often than code does, so check them again before you rely on a budget:
+#
+#   anthropic   https://platform.claude.com/docs/en/about-claude/pricing
+#   openai      https://developers.openai.com/api/docs/pricing
+#   google      https://aistudio.google.com/docs/pricing
+#   groq        https://console.groq.com/docs/models
+#   openrouter  https://openrouter.ai/api/v1/models
+#
+# A model that is not listed here cannot be used. A missing price would count as zero, and
+# a price of zero switches every spending limit off.
+
+checked = "2026-12-27"
+
+# Which model a provider uses for each tier, unless FOREMAN_MODELS says otherwise.
+[defaults]
+anthropic  = { small = "claude-haiku-5-5", large = "claude-opus-5-6" }
+openai     = { small = "gpt-6-luna", large = "gpt-6-sol" }
+google     = { small = "gemini-3.5-flash-lite", large = "gemini-4-neon" }
+groq       = { small = "openai/gpt-oss-20b", large = "openai/gpt-oss-120b" }
+openrouter = { small = "openai/gpt-oss-20b", large = "anthropic/claude-opus-5.6" }
+ollama     = { small = "qwen3:4b-instruct", large = "qwen3:4b-instruct" }
+
+# input, output    price per million tokens
+# cached           price of input read from the vendor's prompt cache. Default: as input
+# cache_write      price of input written to it. Default: as input
+# context          tokens it can take in
+# effort           how much it should think, in the vendor's own words
+# thinking_room    output tokens allowed on top of the answer, because thinking is output
+# temperature      whether it accepts one
+# above            other prices for the whole request, once the prompt is longer than this
+
+[models.anthropic."claude-opus-5-6"]
+input = "4.00"
+cached = "0.20"
+cache_write = "5.00"
+output = "20.00"
+context = 1_000_000
+effort = "low"
+thinking_room = 1024
+
+[models.anthropic."claude-sonnet-5-6"]
+input = "2.00"
+cached = "0.10"
+cache_write = "2.50"
+output = "10.00"
+context = 1_000_000
+effort = "low"
+thinking_room = 1024
+
+[models.anthropic."claude-haiku-5-5"]
+input = "0.10"
+cached = "0.01"
+cache_write = "0.125"
+output = "0.50"
+context = 1_000_000
+effort = "low"
+thinking_room = 1024
+above = { tokens = 100_000, input = "0.50", cached = "0.05", cache_write = "0.625", output = "2.50" }
+
+# With tools, these two answer on Chat Completions only while reasoning is off.
+[models.openai."gpt-6-sol"]
+input = "2.00"
+cached = "0.20"
+cache_write = "2.50"
+output = "10.00"
+context = 922_000
+effort = "none"
+above = { tokens = 272_000, input = "4.00", cached = "0.40", cache_write = "5.00", output = "15.00" }
+
+[models.openai."gpt-6-luna"]
+input = "0.10"
+cached = "0.01"
+cache_write = "0.125"
+output = "0.50"
+context = 922_000
+effort = "none"
+above = { tokens = 272_000, input = "0.20", cached = "0.02", cache_write = "0.25", output = "0.75" }
+
+[models.google."gemini-4-neon"]
+input = "3.00"
+cached = "0.15"
+output = "15.00"
+context = 1_048_576
+effort = "low"
+thinking_room = 1024
+
+[models.google."gemini-3.5-flash-lite"]
+input = "0.30"
+cached = "0.03"
+output = "2.50"
+context = 1_048_576
+thinking_room = 1024
+
+[models.groq."openai/gpt-oss-20b"]
+input = "0.17"
+output = "0.36"
+context = 131_072
+effort = "low"
+thinking_room = 1024
+temperature = true
+
+[models.groq."openai/gpt-oss-120b"]
+input = "0.33"
+output = "0.71"
+context = 131_072
+effort = "low"
+thinking_room = 1024
+temperature = true
+
+# OpenRouter picks an endpoint for each call, and reports what it cost. These are the most
+# it may pay: they are sent with the request as a limit, so the estimate made before a call
+# holds whichever endpoint is chosen.
+[models.openrouter."openai/gpt-oss-20b"]
+input = "0.10"
+output = "0.50"
+context = 131_072
+effort = "low"
+thinking_room = 1024
+temperature = true
+
+[models.openrouter."anthropic/claude-opus-5.6"]
+input = "4.00"
+cached = "0.20"
+cache_write = "5.00"
+output = "20.00"
+context = 1_000_000
+effort = "low"
+thinking_room = 1024

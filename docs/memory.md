@@ -1,6 +1,6 @@
 # Agent Memory
 
-> Status: specification. Memory tiers are Phase 2; episodic memory arrives with the graph runtime's cross-thread store in Phase 6.
+> Status: built. All four tiers work the same way on both runtimes.
 
 "Memory" in agent systems is four different mechanisms wearing one word. Conflating them is why agents forget the thing that mattered and remember the thing that did not.
 
@@ -23,8 +23,8 @@
 | --- | --- | --- | --- | --- |
 | **Context window** | What does the model see right now? | Assembled per step | One step | No |
 | **Working state** | What has this run established? | `AgentState` | One run, across interrupts | Yes |
-| **Retrieved** | What does the knowledge base say? | Vector index, graph | Fetched on demand | Source is |
-| **Episodic** | What happened in past runs like this? | Cross-thread store | Retention window | Yes |
+| **Retrieved** | What does the knowledge base say? | Search index, graph | Fetched on demand | Source is |
+| **Episodic** | What happened in past runs like this? | One table per tenant | Retention window | Yes |
 
 The organising rule: **the context window is a projection, never an accumulator.** It is rebuilt from the tiers below on every step. This is why compaction is safe — you compress a view, not the record.
 
@@ -52,13 +52,16 @@ Each step gets an explicit allocation, enforced by `agent/memory/window.py`. The
 
 | Segment | Budget | Content |
 | --- | --- | --- |
-| System and role | ~500 tokens | Versioned prompt, negative constraints |
-| Policy summary | ~300 tokens | Only the bands relevant to this order's value |
-| Task | ~200 tokens | The current objective |
-| Working state projection | ~1,500 tokens | Structured facts, not transcripts |
-| Retrieved passages | ~2,000 tokens | Top-k after fusion and ACL filtering, cited |
-| Last observation | ~1,000 tokens | Projected tool result |
-| Reserve for output | ~1,000 tokens | Never encroached on |
+| System and role | 900 tokens | Versioned prompt, negative constraints |
+| Policy summary | 300 tokens | Only the rules that fired on this order |
+| Task | 200 tokens | The current objective |
+| Working state projection | 3,000 tokens | Structured facts, not transcripts |
+| Record | 4,000 tokens | Rules fired, writes made and open conflicts, word for word |
+| Retrieved passages | 2,000 tokens | Top-k after fusion and ACL filtering, cited |
+| Last observation | 1,000 tokens | Projected tool result |
+| Reserve for output | 1,000 tokens | Never encroached on |
+
+Tokens are guessed high, at three bytes each. A guess that is too high compacts a little early. One that is too low loses the end of the prompt.
 
 Exceeding a segment triggers compaction of that segment, not truncation of the whole prompt. Truncating from the top silently removes the system prompt, which is how agents suddenly forget their constraints.
 
@@ -73,18 +76,19 @@ Instructions go at the beginning **and** the constraints are repeated at the end
 Everything the run has established, held as typed data outside the window.
 
 ```python
-class AgentState(BaseModel):
+class AgentState(BaseModel):                 # the main fields
     run_id: str
-    principal: Principal
+    principal: Principal                     # the agent's own identity
+    caller: Principal                        # who it acts for
     purchase_order: PurchaseOrder | None
     confirmation: SupplierConfirmation | None
-    line_states: dict[str, LineState]        # per-line terminal or pending
+    line_states: dict[str, LineState]        # per-line terminal or pending, with the rule
     variances: list[Variance]
     conflicts: list[SourceConflict]
-    rules_fired: list[RuleRef]
     steps: list[AgentStep]
     tokens_used: int
-    cost_cents: int
+    cost_cents: Money
+    revision: int                            # a stale copy cannot overwrite a newer one
     stop_reason: StopReason | None
 ```
 
@@ -106,7 +110,7 @@ Three properties earn their keep:
 
 Knowledge pulled on demand: contract clauses, supplier history, part relationships. Covered in depth in [retrieval.md](retrieval.md); three rules matter to memory design.
 
-**Retrieval is a tool call, not a preamble.** Stuffing "relevant context" into every prompt is expensive and usually wrong. The agent retrieves when the deterministic path cannot decide — a variance inside a band nobody disputes needs no contract lookup.
+**Retrieval is a tool call, not a preamble.** Stuffing "relevant context" into every prompt is expensive and usually wrong. The agent retrieves when the deterministic path cannot decide — a variance inside a band nobody disputes needs no contract lookup. Which line needs which lookup is worked out in code and written into the state as `look_up_first` ([ADR-030](decisions.md#adr-030--code-says-what-to-look-up)).
 
 **Retrieved content is cited and not persisted.** It enters the window with a source reference and leaves when the step ends. What persists is the *conclusion* drawn from it, in working state, with the citation attached — so a later reviewer can check the chain without the run carrying 8,000 tokens of contract text.
 
@@ -126,8 +130,8 @@ What happened in previous runs for the same supplier, part or contract. Cross-th
 
 ### Rules
 
-- **Episodic memory informs; it never decides.** It can raise a flag that changes which rule is evaluated. It cannot substitute for the rule. Otherwise policy silently drifts into whatever the history happens to contain.
-- **It is summarised, not replayed.** Ten prior runs become one paragraph of statistics with counts, not ten transcripts.
+- **Episodic memory informs; it never decides.** It adds a sentence to what the model and the reviewer read. It is not an input of any rule. Otherwise policy silently drifts into whatever the history happens to contain.
+- **It is summarised, not replayed.** Ten prior runs become one sentence of counts, not ten transcripts. The table has no text column, so there is nothing to replay.
 - **It is scoped by tenant and ACL.** Supplier history is not shareable across tenants, and the store enforces it — a partition per tenant, not a filter applied afterwards.
 - **It expires.** A retention window, because an 18-month-old delivery pattern is not evidence about this quarter.
 
@@ -145,7 +149,9 @@ Triggered by budget, not by turn count. When a segment exceeds its allocation, t
 | **Abstractive summary** | Prior step history | A narrative of what was established | Exact wording |
 | **Eviction** | Resolved lines | Nothing needed again | Detail recoverable from the trace |
 
-Order matters. Projection is free and lossless for the decision. Writing a fresh summary costs a model call and can lose a number, so it comes last and it is checked. **The summariser must keep every number and every citation from the input**, and a property test verifies that against the reference documents.
+Projection, extraction and eviction are what the window uses today, and they have been enough. The statistical and the written summary are built and tested in `agent/memory/compaction.py`, and no step calls them yet.
+
+Order matters. Projection is free and lossless for the decision. Writing a fresh summary costs a model call and can lose a number, so it comes last and it is checked. **The summariser must keep every number and every citation from the input**, and a property test verifies that. A summary that lost one is thrown away.
 
 ### What is never compacted
 
@@ -181,9 +187,9 @@ Memory is where personal data accumulates, so retention and erasure are memory c
 | Tier | Contains PII? | Retention | Erasure path |
 | --- | --- | --- | --- |
 | Context window | Transiently | None | Nothing to erase |
-| Working state | Contact names, addresses | Run lifetime + retention window | Delete by `run_id` |
+| Working state | Contact names, addresses | Until `foreman expire` | `foreman erase` |
 | Retrieved | Whatever the source contains | Source-governed | Delete source → re-index drops it |
-| Episodic | Supplier and contact patterns | Configurable window | Delete by entity key |
-| Traces | Redacted at write time | Retention window | Delete by `run_id`, cascades to warehouse |
+| Episodic | No. Counts for a supplier, by ID | 180 days are read | `foreman erase` |
+| Traces | Redacted at write time | Until `foreman expire` | `foreman erase`, in the warehouse too |
 
 PII is redacted **at trace-write time**, not at read time, so an erasure request never has to chase copies through a warehouse. Details in [security.md](security.md).

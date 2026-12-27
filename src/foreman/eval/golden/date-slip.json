@@ -1,0 +1,17 @@
+{
+  "status": "ESCALATED",
+  "stop_reason": "COMPLETED",
+  "steps": [
+    "gather: get_purchase_order(), get_supplier(), get_shipment()",
+    "extract",
+    "reconcile",
+    "act: assess_impact(MTR-500-X)",
+    "act: escalate_to_buyer(L1)"
+  ],
+  "lines": {
+    "L1": "ESCALATED by DATE_003 v1"
+  },
+  "written": {},
+  "tokens": 6963,
+  "cost_cents": "0"
+}

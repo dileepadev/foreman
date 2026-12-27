@@ -47,14 +47,15 @@ All notable changes are documented in the [CHANGELOG.md](CHANGELOG.md) file.
    - **Added**, **Changed**, **Fixed**, **Removed**
 3. Bump the version number in `pyproject.toml` (and refresh `uv.lock` with `uv lock`)
 4. Commit changes with a version-related message (e.g. `chore: Release v1.2.0`)
-5. Tag the release:
+5. Put the date on the changelog section, which says `Unreleased` until then
+6. Tag the release:
 
    ```bash
    git tag v1.2.0
    git push origin v1.2.0
    ```
 
-6. (Optional) Create a GitHub release and paste the relevant changelog section
+Pushing the tag starts `.github/workflows/release.yml`. It runs every check again, publishes the image, and creates the GitHub release with that section of the changelog. It stops if the tag, `pyproject.toml` and the changelog do not agree.
 
 ## Pre-release Versions
 

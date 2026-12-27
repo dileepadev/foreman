@@ -27,8 +27,10 @@ coverage.xml
 htmlcov/
 
 # Runtime artefacts
-foreman.db
+foreman.db*
+audit.jsonl
 traces/
+warehouse/
 *.parquet
 .duckdb
 
