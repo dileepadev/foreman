@@ -8,6 +8,7 @@ credential cannot escape into a log, a repr or a traceback.
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 
 import pytest
@@ -153,3 +154,39 @@ def test_get_settings_is_cached() -> None:
     get_settings.cache_clear()
     assert get_settings() is get_settings()
     get_settings.cache_clear()
+
+
+class TestTheExampleFile:
+    """A setting nobody can find out about might as well not exist."""
+
+    ROOT = Path(__file__).parents[1]
+
+    @property
+    def listed(self) -> dict[str, tuple[bool, str]]:
+        """Each name, whether it is set or only mentioned, and its value."""
+        text = (self.ROOT / ".env.example").read_text(encoding="utf-8")
+        rows = re.findall(r"^(# )?(FOREMAN_[A-Z0-9_]+)=(.*)$", text, re.MULTILINE)
+        return {name: (not hidden, value) for hidden, name, value in rows}
+
+    @property
+    def for_compose(self) -> set[str]:
+        text = (self.ROOT / "docker-compose.yml").read_text(encoding="utf-8")
+        return set(re.findall(r"\$\{(FOREMAN_[A-Z0-9_]+)", text))
+
+    def test_it_names_every_setting_and_nothing_else(self) -> None:
+        settings = {f"FOREMAN_{name.upper()}" for name in Settings.model_fields}
+        assert set(self.listed) == settings | self.for_compose
+
+    def test_no_secret_has_a_value(self) -> None:
+        secret = re.compile(r"_KEY$|_SECRET$|_PASSWORD$|_PGVECTOR_URL$")
+        assert [n for n, (_, value) in self.listed.items() if secret.search(n) and value] == []
+
+    def test_the_values_are_the_defaults(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        monkeypatch.chdir(tmp_path)
+        plain = Settings()
+        for name, (is_set, value) in self.listed.items():
+            if is_set and name not in self.for_compose:
+                monkeypatch.setenv(name, value)
+        assert Settings() == plain
