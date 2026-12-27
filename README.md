@@ -11,7 +11,7 @@ Foreman handles a real business process — checking supplier order confirmation
 - A human approves anything that cannot be undone.
 
 > [!IMPORTANT]
-> **Current status: Phase 0 complete.** The design is finished and written down, and the project scaffold now exists — configuration, the error taxonomy, and the quality gates. There is no agent yet: that is Phase 1. This README says what exists today and what is planned. See [Status](#status) for where each phase stands, and [docs/](docs/) for the design.
+> **Current status: all six phases are built, and `v0.1.0` has not been released.** Two promises are still open: the scored judge has not been checked against people, so its scores decide nothing, and routing between small and large models saves 38% where the target was 60%. See [Status](#status).
 
 ---
 
@@ -46,7 +46,7 @@ It is a good problem for an AI agent precisely because it is unexciting:
 
 ---
 
-## What it will demonstrate
+## What it demonstrates
 
 | Area | Capability |
 | --- | --- |
@@ -105,58 +105,110 @@ Full explanation: [docs/architecture.md](docs/architecture.md).
 
 ## Tech stack
 
-**Python 3.12** · **uv** · **Pydantic v2** · **FastAPI** · **LangGraph** · **httpx** · **Typer** · **JSON-RPC 2.0** · **numpy + rank_bm25** · **DuckDB + Parquet** · **OpenTelemetry + Langfuse** · **pytest + hypothesis** · **ruff + mypy** · **Docker** · **GitHub Actions**
+**Python 3.12** · **uv** · **Pydantic v2** · **FastAPI** · **LangGraph** · **httpx** · **Typer** · **JSON-RPC 2.0** · **numpy, with BM25 written here** · **DuckDB + Parquet** · **OpenTelemetry + Langfuse** · **pytest + hypothesis** · **ruff + mypy** · **Docker** · **GitHub Actions**
 
 Full list with the reason for each choice: **[docs/tech-stack.md](docs/tech-stack.md)**.
 
 Model providers, all optional and chosen in a config file: **Ollama** (runs on your own machine) · **OpenAI** · **Anthropic** · **Google** · **Groq** · **OpenRouter**.
 
-Optional services, each with a working substitute built in: **Ollama**, **Neo4j**, **pgvector**.
+Optional services, each with a working substitute built in: **Ollama**, **Neo4j**, **pgvector**, **Langfuse**.
 
-> **Everything important runs with no API keys and no external services.** A fake model provider and in-memory storage mean the tests pass on a fresh clone, in under a minute, with no internet. Anyone looking at this repository can run it straight away, which matters more than depth they will never get to.
+> **Everything important runs with no API keys and no external services.** A scripted model and storage that needs no server mean that the scenarios and the tests run on a fresh clone with no internet. Anyone looking at this repository can run it straight away, which matters more than depth they will never get to.
 
 ---
 
 ## Quick start
 
-These work today, after Phase 0:
+You need [uv](https://docs.astral.sh/uv/getting-started/installation/). Nothing below needs an API key.
 
 ```bash
 git clone https://github.com/dileepadev/foreman.git
 cd foreman
-uv sync
-uv run pytest          # passes with no API key and no internet
-uv run foreman config  # shows resolved settings; never prints a credential
-```
+uv sync                                         # four packages, and the development tools
 
-> [!NOTE]
-> The commands below do not work yet — they arrive with the agent in Phase 1, and are the exact commands its checkpoint is measured against.
-
-```bash
 uv run foreman run --scenario happy-path        # confirms every line
 uv run foreman run --scenario price-variance    # escalates, and names the rule that fired
+uv run foreman trace <run-id>                   # what it did, step by step
+uv run foreman reviews                          # what is waiting for a person
+uv run foreman eval                             # the twelve recorded scenarios
 ```
+
+The whole test suite needs the optional packages as well:
+
+```bash
+uv sync --all-groups
+uv run pytest
+```
+
+### As a service
+
+```bash
+uv run foreman serve                            # http://127.0.0.1:8000/docs
+```
+
+Or in a container, where every caller needs a key:
+
+```bash
+docker compose up --build --detach foreman
+docker compose exec foreman foreman keys create my-laptop --role buyer
+```
+
+`docker compose up` without a name also starts Postgres, Neo4j, Ollama and Langfuse. Each one is off until you switch it on in the settings: see [.env.example](.env.example) and [docs/operations.md](docs/operations.md).
+
+### With a real model
+
+A model on your own machine costs nothing:
+
+```bash
+ollama pull qwen3:4b-instruct
+export FOREMAN_TIER_SMALL='["ollama"]' FOREMAN_TIER_LARGE='["ollama"]'
+uv run foreman run --scenario happy-path
+```
+
+> [!WARNING]
+> **Before you add a key for a paid provider, set a spending limit on that key at the vendor.** Foreman stops a run at 10 cents and a day at one dollar, and it checks before each call and not after. But those limits are code in this repository, and code can be wrong. The vendor's limit is the only one that holds even then.
+
+---
+
+## What was measured
+
+On one machine with 8 cores, with a scripted model, on 27 December 2026. Repeat it with the command shown.
+
+| | Result | Command |
+| --- | --- | --- |
+| Recorded scenarios | 12 of 12 pass, with no silent mistakes | `foreman eval` |
+| Runs at once | 20 at once take 1.1 times as long as one alone, with a model that needs 2 seconds. On battery, at half the clock speed, 1.3 times | `python scripts/load_test.py` |
+| Speed | 34 runs a second, with a model that answers at once | the same |
+| Every answer from the ERP lost | Nothing written twice, and a person is told which lines may already be written | the same |
+| Four agent designs | All reach the right outcome. Planning first uses 36% fewer tokens than ReAct, and checking the work uses 29% more | `foreman bench patterns` |
+| Small and large models together | **38% cheaper than the large model alone. The target of 60% is missed.** | `foreman bench cost` |
+
+The saving is smaller than planned because the scenarios are mostly the difficult cases, and those are the ones that need the large model. The number is reported as it is. [docs/models.md](docs/models.md) says more.
 
 ---
 
 ## Status
 
-Phases run in order because each one needs the last, not because of a calendar. Each phase ends with a checkpoint that either passes or does not.
+Phases ran in order because each one needs the last. Each ends with a checkpoint that either passes or does not.
 
 | Phase | Scope | Status |
 | --- | --- | --- |
 | — | Specification and documentation | ✅ Complete |
 | 0 | Project setup — uv, error types, configuration | ✅ Complete |
-| 1 | Business rules and the agent loop | ⬜ Not started |
-| 2 | MCP protocol and the four connectors | ⬜ Not started |
-| 3 | Document loading, search, knowledge graph | ⬜ Not started |
-| 4 | Tracing, analytics, testing | ⬜ Not started |
-| 5 | API, security, privacy, governance | ⬜ Not started |
-| 6 | Second runtime, multi-agent, model routing, deployment | ⬜ Not started |
+| 1 | Business rules and the agent loop | ✅ Complete |
+| 2 | MCP protocol and the four connectors | ✅ Complete |
+| 3 | Document loading, search, knowledge graph | ✅ Complete |
+| 4 | Tracing, analytics, testing | 🟡 Built. The judge is advisory until 100 runs are graded by a person |
+| 5 | API, security, privacy, governance | ✅ Complete |
+| 6 | Second runtime, multi-agent, model routing, deployment | 🟡 Built. The 60% cost target is missed |
+
+### What has not been tried
+
+- **Hosted models.** The five hosted providers are tested against recorded wire formats, not against the vendors. Only Ollama has been run for real.
+- **Neo4j.** Its queries are tested against a stand-in for the driver. The Postgres, Langfuse and container setups have been run for real.
+- **CI on GitHub.** The workflows are checked, and their commands pass on a clean copy. They have not run on GitHub until the branch is pushed.
 
 Detailed checklists: [TODO.md](TODO.md). What each phase contains and how it is checked: [docs/FOREMAN_SPEC.md](docs/FOREMAN_SPEC.md#10-build-plan).
-
-**Phase 1 is the point where this repository becomes worth reading.** Even if nothing after it gets built, Phase 1 gives you working business rules, an agent loop that stops properly, and a test suite that runs anywhere.
 
 ---
 

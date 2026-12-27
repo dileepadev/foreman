@@ -10,7 +10,7 @@ It follows the [agents.md](https://agents.md/) standard: one file at the reposit
 
 Foreman handles supplier order confirmations using AI agents. It is a reference implementation built to professional standards. It is not a live production system.
 
-**Current state: Phase 0 complete.** The scaffold, configuration and error taxonomy exist; there is no agent yet. Phase 1 is next. Read [docs/FOREMAN_SPEC.md](docs/FOREMAN_SPEC.md) before you write anything.
+**Current state: all six phases are built, and nothing has been released.** What is still open is at the top of [TODO.md](TODO.md). Read [docs/FOREMAN_SPEC.md](docs/FOREMAN_SPEC.md) before you write anything.
 
 The main idea, which answers most design questions on its own:
 
@@ -25,7 +25,7 @@ How to tell which side something belongs on: *given the same inputs and the same
 | Working on | Read first |
 | --- | --- |
 | Anything | [FOREMAN_SPEC.md](docs/FOREMAN_SPEC.md), [architecture.md](docs/architecture.md) |
-| Why something is the way it is | [decisions.md](docs/decisions.md) — 17 decision records |
+| Why something is the way it is | [decisions.md](docs/decisions.md) — 29 decision records |
 | Rules, policies, decision tables | [process-decomposition.md](docs/process-decomposition.md) |
 | The agent loop and how work is arranged | [agent-architecture.md](docs/agent-architecture.md) |
 | What the model sees, and shrinking it | [memory.md](docs/memory.md) |
@@ -182,21 +182,22 @@ Documentation ships with the code it describes. If you change a module, update i
 
 ## 5. Commands
 
-> After Phase 0 the tooling commands all work. The `foreman run` / `trace` / `eval` commands and the servers do not exist yet — they arrive with later phases, and are the commands those checkpoints are measured against.
+> All of these work. `foreman run` writes `foreman.db`, `traces/` and `audit.jsonl` into the folder it is started from; git ignores them.
 
 ```bash
-uv sync                                  # install: base packages plus dev tools
+uv sync --all-groups                     # install everything; the full suite and mypy need it
 uv run pytest -v                         # full test suite: no API key, no internet
 uv run pytest -m "not slow"              # quick subset while working
 uv run ruff check --fix && uv run ruff format
-uv run mypy .                            # strict type checking
+uv run mypy src scripts tests            # strict type checking
 uv run lint-imports                      # checks the folder rules in section 3
 
 uv run foreman run --scenario happy-path
 uv run foreman trace <run-id>
 uv run foreman eval
-uv run python -m mcp_server              # MCP server over stdio
-uv run uvicorn api.main:app --reload
+uv run python -m foreman.mcp_server      # MCP server over stdio
+uv run foreman serve                     # the API, event streams and MCP over HTTP
+uv run python scripts/load_test.py       # what breaks under load, about a minute
 ```
 
 ---
@@ -214,7 +215,7 @@ Phase 1 is the point where this repository becomes worth reading. Two things don
 A change is finished when all of these are true:
 
 - [ ] `uv run pytest` passes on a fresh clone, with no API key and no internet
-- [ ] `uv run mypy .` passes under `--strict`
+- [ ] `uv run mypy src scripts tests` passes
 - [ ] `uv run ruff check` and `ruff format --check` pass
 - [ ] The import checks pass
 - [ ] New behaviour has a test; a fixed bug has a test that would have caught it
@@ -235,7 +236,7 @@ Listed roughly by how often they happen.
 
 | Mistake | Do this instead |
 | --- | --- |
-| Putting a threshold or a limit in a prompt | Put it in `rules/policies.py`, with an ID, a version and an owner |
+| Putting a threshold or a limit in a prompt | Put it in a new version of the table in `rules/tables/`, with an ID, a version and an owner |
 | Asking the model to respect a permission | Enforce it in `security/rbac.py`, at dispatch |
 | Filtering search results after ranking them | Filter the index before ranking |
 | Adding every tool result to the conversation | Keep only the fields the decision needs |
