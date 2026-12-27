@@ -7,18 +7,41 @@ it safe to compress: the record is somewhere else, whole.
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Sequence
 from typing import Any
 
 from foreman.models.agent_state import AgentState, LineState, LineStatus
 
-__all__ = ["project_line", "project_state", "protected_facts"]
+__all__ = ["look_up_first", "project_line", "project_state", "protected_facts"]
 
 
 def _side(quantity: int | None, price: Any, date: str | None) -> dict[str, Any]:
     return {"quantity": quantity, "unit_price": price, "date": date}
 
 
-def project_line(line: LineState) -> dict[str, Any]:
+def look_up_first(state: AgentState, line: LineState) -> list[str]:
+    """What a person will ask about this line, and nobody has looked up yet.
+
+    Worked out here and not left to the model. A small one either forgets to look, or looks
+    again and again because it cannot tell that it already did. A lookup that found nothing,
+    or that failed, was still made.
+    """
+    if not (line.outcome and line.outcome.needs_human):
+        return []
+    disputed = {rule.table for rule in line.rules_fired if rule.outcome.needs_human}
+    made = [call for step in state.steps for call in step.calls]
+    tools = []
+    if "price" in disputed and all(call.name != "search_contracts" for call in made):
+        tools.append("search_contracts")
+    late = line.confirmed_date and line.ordered_date and line.confirmed_date > line.ordered_date
+    if "date" in disputed and late:
+        asked = {call.arguments.get("sku") for call in made if call.name == "assess_impact"}
+        if line.sku not in asked:
+            tools.append("assess_impact")
+    return tools
+
+
+def project_line(line: LineState, first: Sequence[str] = ()) -> dict[str, Any]:
     """The fields that decide what to do with a pending line."""
     facts: dict[str, Any] = {
         "line_id": line.line_id,
@@ -29,6 +52,8 @@ def project_line(line: LineState) -> dict[str, Any]:
         "ordered": _side(line.ordered_quantity, line.ordered_price, line.ordered_date),
         "confirmed": _side(line.confirmed_quantity, line.confirmed_price, line.confirmed_date),
     }
+    if first:
+        facts["look_up_first"] = list(first)
     if line.remainder_date:
         facts["remainder_date"] = line.remainder_date
     if line.follow_ups:
@@ -76,7 +101,7 @@ def project_state(
         "po_number": state.po_number,
         "supplier_id": state.supplier.supplier_id if state.supplier else None,
         "currency": state.purchase_order.currency if state.purchase_order else None,
-        "pending": [project_line(line) for line in shown],
+        "pending": [project_line(line, look_up_first(state, line)) for line in shown],
     }
     if len(shown) < len(pending):
         view["more_pending"] = len(pending) - len(shown)

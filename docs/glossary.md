@@ -62,7 +62,7 @@ Domain and platform vocabulary, so the documents and the code use words the same
 | Term | Definition |
 | --- | --- |
 | **LLM** | Large language model. Used here for judgement, ambiguity and human-facing output. |
-| **SLM** | Small language model, roughly 1–8B. Used for extraction and ordinary lines — 59% of the calls in the golden suite. |
+| **SLM** | Small language model, roughly 1–8B. Used for extraction and ordinary lines — 63% of the calls in the golden suite. |
 | **Frontier model** | A large hosted model accessed by API. |
 | **Local model** | A model running on the developer's machine, typically via Ollama. Zero marginal cost, total privacy. |
 | **Provider** | An implementation of the inference interface: mock, local Ollama, or a hosted vendor. |

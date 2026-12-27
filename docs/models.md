@@ -97,7 +97,7 @@ The distinction that matters is not parameter count. It is **whether the task re
 
 A line above the write ceiling needs a person as well, whichever model proposed it.
 
-On the golden suite 59% of the calls stay on this machine. This document used to expect 80%. The suite is made of exceptions, and exceptions are what the large model is for — see [Measured](#measured-not-asserted).
+On the golden suite 63% of the calls stay on this machine. This document used to expect 80%. The suite is made of exceptions, and exceptions are what the large model is for — see [Measured](#measured-not-asserted).
 
 ---
 
@@ -245,10 +245,10 @@ OpenRouter picks an endpoint for each call. Foreman lets it, for one exact model
 | Setup | Passed | Cost per run | Calls on this machine |
 | --- | --- | --- | --- |
 | Local only | 12 of 12 | 0.000c | 100% |
-| Routed | 12 of 12 | 1.530c | 59% |
-| Frontier only | 12 of 12 | 2.461c | 0% |
+| Routed | 12 of 12 | 1.343c | 63% |
+| Frontier only | 12 of 12 | 2.292c | 0% |
 
-**Routing saves 38%. The target was 60%, so it is missed.** Three things explain most of it. Nine of the twelve scenarios are exceptions, and an exception is what the large model is asked about: an ordinary run costs nothing at all. Both setups leave the vendors' prompt caches out. And the answers are scripted, so the token counts are real and the quality is not measured: a pass rate with real models needs `foreman eval --live`.
+**Routing saves 41%. The target was 60%, so it is missed.** Three things explain most of it. Nine of the twelve scenarios are exceptions, and an exception is what the large model is asked about: an ordinary run costs nothing at all. Both setups leave the vendors' prompt caches out. And the answers are scripted, so the token counts are real and the quality is not measured: a pass rate with real models needs `foreman eval --live`.
 
 The number is not improved by adding easy scenarios. It would say more about the mix than about the router.
 
@@ -390,14 +390,22 @@ Prompts are versioned artefacts with measured pass rates, not strings edited in 
 
 ```python
 PROMPTS: dict[str, tuple[Prompt, ...]] = {
-    "extract": (
-        Prompt(name="extract", version=1, text=_EXTRACT, golden_pass_rate=None),
+    "order_agent": (
+        Prompt(name="order_agent", version=1, golden_pass_rate=0.75, ...),
+        Prompt(name="order_agent", version=2, golden_pass_rate=1.0, ...),
     ),
     ...
 }
 ```
 
-Every prompt is at version 1, and `golden_pass_rate` is empty for all of them. The golden suite passes, but it runs on a scripted model, which does what the script says whatever the prompt is. A pass rate that says something about a prompt needs a real model, and none has been recorded yet.
+`golden_pass_rate` is the share of the golden scenarios that passed with that version and a real model, and `measured_with` names the model. The scripted model does what its script says whatever the prompt is, so it proves nothing here.
+
+| `order_agent` | Passed | What went wrong |
+| --- | --- | --- |
+| Version 1 | 9 of 12 | It never searched the contracts and never asked what a late part holds up. In the third, it was the code and not the prompt that let an unreadable price through |
+| Version 2 | 12 of 12 | Nothing the checks look for. It once named a contract from the example in the prompt, and code now strikes that out |
+
+Both were measured on 27 December 2026 with `qwen3:4b-instruct`, a free model that runs on a laptop, once for each scenario. Another run may differ. The other prompts are at version 1 and have no rate of their own: the extraction prompt has a benchmark instead, `foreman bench reading`.
 
 Rules:
 

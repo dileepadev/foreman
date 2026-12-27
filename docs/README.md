@@ -23,7 +23,7 @@ Specification and design documentation for Foreman, an enterprise agent platform
 | [FOREMAN_SPEC.md](FOREMAN_SPEC.md) | The master specification: scope, coverage map, architecture, stack, non-functional requirements, build plan, acceptance criteria |
 | [architecture.md](architecture.md) | Layers, structural invariants, run lifecycle, state, failure model, extension points |
 | [tech-stack.md](tech-stack.md) | The complete stack: dependency groups, per-layer rationale, model providers, optional services, environment variables, version and licence policy, supply chain, and everything deliberately excluded |
-| [decisions.md](decisions.md) | Twenty-nine architecture decision records, including what was deliberately left out |
+| [decisions.md](decisions.md) | Thirty architecture decision records, including what was deliberately left out |
 | [glossary.md](glossary.md) | Domain and platform vocabulary |
 
 ### Design

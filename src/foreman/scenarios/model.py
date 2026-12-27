@@ -114,18 +114,18 @@ def decide_turn(messages: list[Message], tools: list[ToolSchema], options: CallO
         if writes and line_id not in failed and "confirm_order_line" in names:
             calls.append(_confirm(state["po_number"], line))
             continue
-        known = state.get("impact", {})
-        if not writes and _is_late(line) and "assess_impact" in names and line["sku"] not in known:
+        first = [name for name in line.get("look_up_first", []) if name in names]
+        if "assess_impact" in first:
             calls.append(("assess_impact", {"sku": line["sku"]}))
-            continue
-        priced = line["confirmed"]["unit_price"] != line["ordered"]["unit_price"]
-        looked = bool(state.get("citations")) or "search_contracts: ok" in text
-        if not writes and priced and "search_contracts" in names and not looked:
+        if "search_contracts" in first:
             query = f"price tolerance {line['sku']} confirmed price above ordered price"
-            wanted = {"query": query, "supplier_id": state["supplier_id"]}
-            if ("search_contracts", wanted) not in calls:
-                calls.append(("search_contracts", wanted))
+            calls.append(
+                ("search_contracts", {"query": query, "supplier_id": state["supplier_id"]})
+            )
+        if first:
             continue
+        known = state.get("impact", {})
+        priced = line["confirmed"]["unit_price"] != line["ordered"]["unit_price"]
         reason = _reason(line)
         if priced and (cited := state.get("citations")):
             reason = f"{reason} The contract: {', '.join(cited[:3])}."

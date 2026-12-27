@@ -175,7 +175,7 @@ Except for the last row of the last table, all of these come from `foreman metri
 | `cost_per_run` (mean, p95) | < $0.02 mean. Measured with real prices and scripted answers: 0.015 |
 | `tokens_per_run` | Tracked; input/output/cached split |
 | `cached_token_share`, `cache_hit_rate` | Tracked; the vendor's prompt cache and our own response cache |
-| `small_tier_share` | The aim was ~80%. The golden suite measures 59% ([models.md](models.md) §4) |
+| `small_tier_share` | The aim was ~80%. The golden suite measures 63% ([models.md](models.md) §4) |
 | `run_latency` (p50, p95, p99) | p95 < 2s mock, < 30s local |
 | Review queue age | `foreman reviews --stats`. Rising age means the humans are the bottleneck |
 

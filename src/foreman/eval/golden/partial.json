@@ -5,8 +5,7 @@
     "gather: get_purchase_order(), get_supplier(), get_shipment()",
     "extract",
     "reconcile",
-    "act: confirm_order_line(L1), confirm_order_line(L2), search_contracts(), confirm_order_line(L4), search_contracts()",
-    "act: escalate_to_buyer(L3), escalate_to_buyer(L5)"
+    "act: confirm_order_line(L1), confirm_order_line(L2), escalate_to_buyer(L3), confirm_order_line(L4), escalate_to_buyer(L5)"
   ],
   "lines": {
     "L1": "CONFIRMED by PRICE_TOL_001 v3",
@@ -29,6 +28,6 @@
       "6.25"
     ]
   },
-  "tokens": 8018,
+  "tokens": 4587,
   "cost_cents": "0"
 }

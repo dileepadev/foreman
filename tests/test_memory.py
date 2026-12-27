@@ -20,7 +20,7 @@ from foreman.agent.memory.compaction import (
 )
 from foreman.agent.memory.episodic import Episode, EpisodicMemory
 from foreman.agent.memory.window import WindowBudget, WindowOverflow, assemble
-from foreman.agent.memory.working import protected_facts
+from foreman.agent.memory.working import look_up_first, protected_facts
 from foreman.models.agent_state import LineStatus
 from foreman.models.decisions import Outcome
 from foreman.models.knowledge import Passage
@@ -134,6 +134,36 @@ async def test_the_constraints_open_and_close_the_prompt() -> None:
     assert window.messages[0].role == "system"
     last = window.messages[-1].content.rsplit("\n\n", 1)[-1]
     assert "never" in last.casefold() or "do not" in last.casefold()
+
+
+@pytest.mark.parametrize(
+    ("name", "line_id", "wanted"),
+    [
+        ("price-variance", "L1", ["search_contracts"]),
+        ("price-variance", "L2", []),
+        ("date-slip", "L1", ["assess_impact"]),
+        # Nobody can look up a price that could not be read, or a line that was left out.
+        ("low-confidence", "L2", []),
+        ("partial", "L3", []),
+    ],
+)
+async def test_code_says_what_to_look_up(name: str, line_id: str, wanted: list[str]) -> None:
+    state = (await run_scenario(name)).state
+    line = state.line_states[line_id]
+    made, state.steps = state.steps, []
+    assert look_up_first(state, line) == wanted
+    state.steps = made
+    assert look_up_first(state, line) == []
+
+
+async def test_a_lookup_that_failed_is_not_asked_for_again() -> None:
+    """A small model repeats a call for as long as it is told to make it."""
+    state = (await run_scenario("price-variance")).state
+    state.steps = [step for step in state.steps if step.name == "act"][:1]
+    for result in state.steps[0].results:
+        result.ok, result.content = False, None
+    state.citations = []
+    assert look_up_first(state, state.line_states["L1"]) == []
 
 
 # --- Episodic memory ----------------------------------------------------------------

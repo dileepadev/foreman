@@ -35,6 +35,7 @@ Each record is short on purpose. A decision that needs three pages of justificat
 | [027](#adr-027--too-many-requests-is-not-an-outage) | Too many requests is not an outage | Accepted |
 | [028](#adr-028--a-write-without-an-answer-is-its-own-outcome) | A write without an answer is its own outcome | Accepted |
 | [029](#adr-029--nothing-is-published-by-a-merge) | Nothing is published by a merge | Accepted |
+| [030](#adr-030--code-says-what-to-look-up) | Code says what to look up | Accepted |
 
 ---
 
@@ -433,3 +434,15 @@ The capability object is what makes the chain safe. Providers are **not** interc
 **Why.** An image that anybody can pull is a release, whatever it is called. Whether to make one is a decision for a person, and a tag is how they say so. It also keeps the permission to publish in one workflow, behind one environment.
 
 **Cost.** Trying the newest `main` means building it: `docker compose up --build foreman`.
+
+---
+
+## ADR-030 — Code says what to look up
+
+**Context.** A person who gets a disputed price wants the contract clause beside it, and with a late date the orders it holds up. The first prompt left the clause out and only described the second case. A small real model made neither lookup. When a new prompt asked for the search, the same model made it three times in a row, because it could not tell that it had already been made.
+
+**Decision.** Code works out which lookups a pending line still needs, from the rules that fired and the calls already made, and writes them into the line as `look_up_first`. The prompt says to follow that field. The model still makes the call and writes the question.
+
+**Why.** Whether something was done already is a fact, and facts belong to code (ADR-001). It also stops lookups that cannot help: nobody can search a contract for a price that could not be read.
+
+**Cost.** A new kind of lookup needs a line of code as well as a tool. One search is made for each run and not for each line, so two disputed prices share it.

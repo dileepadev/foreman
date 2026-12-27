@@ -25,7 +25,7 @@ How to tell which side something belongs on: *given the same inputs and the same
 | Working on | Read first |
 | --- | --- |
 | Anything | [FOREMAN_SPEC.md](docs/FOREMAN_SPEC.md), [architecture.md](docs/architecture.md) |
-| Why something is the way it is | [decisions.md](docs/decisions.md) — 29 decision records |
+| Why something is the way it is | [decisions.md](docs/decisions.md) — 30 decision records |
 | Rules, policies, decision tables | [process-decomposition.md](docs/process-decomposition.md) |
 | The agent loop and how work is arranged | [agent-architecture.md](docs/agent-architecture.md) |
 | What the model sees, and shrinking it | [memory.md](docs/memory.md) |

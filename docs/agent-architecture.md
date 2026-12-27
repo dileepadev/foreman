@@ -232,10 +232,10 @@ A cheap model classifies the input and dispatches to a specialised handler.
 
 | Pattern | Right outcome | Model calls | Steps | Tokens | Best when |
 | --- | --- | --- | --- | --- | --- |
-| `react` | 12 of 12 | 2.5 | 4.5 | 5,233 | The path is unknown in advance |
-| `plan_execute` | 12 of 12 | 2.0 | 4.0 | 3,367 | The path is knowable, and steps are independent |
-| `reflect` | 12 of 12 | 3.9 | 4.3 | 6,733 | The quality of each proposal matters more than its price |
-| `route` | 12 of 12 | 3.1 | 4.8 | 4,757 | Most lines are easy |
+| `react` | 12 of 12 | 2.3 | 4.3 | 4,844 | The path is unknown in advance |
+| `plan_execute` | 12 of 12 | 2.0 | 4.0 | 3,370 | The path is knowable, and steps are independent |
+| `reflect` | 12 of 12 | 3.6 | 4.2 | 6,177 | The quality of each proposal matters more than its price |
+| `route` | 12 of 12 | 2.9 | 4.7 | 4,342 | Most lines are easy |
 
 The model is scripted and never makes a mistake. So this compares what the patterns cost, and it cannot show where reflection would have caught an error. Latency is left out, because a scripted model answers at once: it follows the number of model calls.
 

@@ -110,7 +110,7 @@ Three properties earn their keep:
 
 Knowledge pulled on demand: contract clauses, supplier history, part relationships. Covered in depth in [retrieval.md](retrieval.md); three rules matter to memory design.
 
-**Retrieval is a tool call, not a preamble.** Stuffing "relevant context" into every prompt is expensive and usually wrong. The agent retrieves when the deterministic path cannot decide — a variance inside a band nobody disputes needs no contract lookup.
+**Retrieval is a tool call, not a preamble.** Stuffing "relevant context" into every prompt is expensive and usually wrong. The agent retrieves when the deterministic path cannot decide — a variance inside a band nobody disputes needs no contract lookup. Which line needs which lookup is worked out in code and written into the state as `look_up_first` ([ADR-030](decisions.md#adr-030--code-says-what-to-look-up)).
 
 **Retrieved content is cited and not persisted.** It enters the window with a source reference and leaves when the step ends. What persists is the *conclusion* drawn from it, in working state, with the citation attached — so a later reviewer can check the chain without the run carrying 8,000 tokens of contract text.
 
