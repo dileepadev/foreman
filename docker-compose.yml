@@ -50,7 +50,7 @@ services:
 
   # The vector index. Without it, the index is in SQLite and searched with numpy.
   postgres:
-    image: pgvector/pgvector:0.8.7-pg17@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd
+    image: pgvector/pgvector:1.0.0-pg17@sha256:5b07d56d9dff59b4dcfa6bb385f1870c9c4a2f30389bab4444e8d361e0739061
     restart: unless-stopped
     logging: *logging
     ports: ["127.0.0.1:${FOREMAN_POSTGRES_PORT:-5432}:5432"]
@@ -87,7 +87,7 @@ services:
 
   # Models on this machine. Fetch one with: docker compose exec ollama ollama pull qwen3:4b-instruct
   ollama:
-    image: ollama/ollama:0.40.22@sha256:d7edb5650ebf7affccf385e66c64dd65c73bb4d49b8d56f9d1250f5873ffcc06
+    image: ollama/ollama:0.40.25@sha256:d77166071334b4e4f1047054cbf9492e444b2d34dcd4b4dea571ef3aeeed896d
     restart: unless-stopped
     logging: *logging
     ports: ["127.0.0.1:${FOREMAN_OLLAMA_PORT:-11434}:11434"]
@@ -159,7 +159,7 @@ services:
     environment: *langfuse-environment
 
   langfuse-db:
-    image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+    image: postgres:19-alpine@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8
     restart: unless-stopped
     logging: *logging
     environment:
@@ -174,7 +174,7 @@ services:
       retries: 10
 
   langfuse-clickhouse:
-    image: clickhouse/clickhouse-server:26.3.62.3@sha256:de3e47c64078aa196dae2349e048fc98ba81947f651f5c20e06e46baea8ae40a
+    image: clickhouse/clickhouse-server:26.12.6.9@sha256:f6cfd40b6becef3de88dd7e678409711d76f63baa4756b541e49ee50f64896c2
     restart: unless-stopped
     logging: *logging
     user: "101:101"
@@ -190,7 +190,7 @@ services:
       retries: 12
 
   langfuse-redis:
-    image: redis:7.4.12@sha256:19f8c410eb398a34e767a57c9fd37cb9fb6e8c7b34439db8e8b856d861c10669
+    image: redis:8.12.2@sha256:1a83f8503a70bf0197c8a1dbf96a12ade5954714e9170955cc6e9159431b7a71
     restart: unless-stopped
     logging: *logging
     command: ["redis-server", "--requirepass", "${FOREMAN_LOCAL_PASSWORD:-local-only}", "--maxmemory-policy", "noeviction"]
@@ -204,7 +204,7 @@ services:
       retries: 10
 
   langfuse-files:
-    image: cgr.dev/chainguard/minio@sha256:c993248207127cc1e7d551822093bfc1c23b11b23fa27dea9b97544de95571b7
+    image: cgr.dev/chainguard/minio@sha256:a983f12acfd924339915814eac52147034055aaf58d3f1374f1f51dd4a1bc8e9
     restart: unless-stopped
     logging: *logging
     entrypoint: ["sh", "-c", "mkdir -p /data/langfuse && exec minio server --address :9000 /data"]
