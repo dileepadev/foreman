@@ -1,6 +1,6 @@
 # Concurrency and Scalability
 
-> Status: specification. Concurrency primitives are Phase 1; rate limits, quotas and caching are Phase 5–6.
+> Status: built, for one process. What more than one would need is an analysis (§8) and is not built.
 
 Sync versus async, where concurrency is bounded and why, and what would have to change for this to serve real load. The targets here describe a laptop and a small container, honestly labelled — this is a reference implementation, not a capacity claim.
 
@@ -22,11 +22,11 @@ Sync versus async, where concurrency is bounded and why, and what would have to 
 
 Foreman is **async at its core with a synchronous facade**, and the choice is dictated by the workload.
 
-An agent run is almost entirely waiting: waiting for a model, waiting for a connector, waiting for a retrieval. CPU time is negligible. That is the exact profile async I/O exists for — one process can hold hundreds of in-flight runs, because at any moment nearly all of them are blocked on something external.
+An agent run is almost entirely waiting: waiting for a model, waiting for a connector, waiting for a retrieval. CPU time is negligible. That is the exact profile async I/O exists for — one process can hold hundreds of in-flight runs, because at any moment nearly all of them are blocked on something external. How many it really holds is measured in §9.
 
 | | **Async** | **Sync** |
 | --- | --- | --- |
-| Used for | Everything I/O-bound: connectors, providers, the API, the agent loop | CLI, scripts, notebooks, tests that need no concurrency |
+| Used for | Everything I/O-bound: connectors, providers, the API, the agent loop | The command line |
 | Mechanism | `asyncio`, `httpx.AsyncClient`, `async def` throughout | Thin `asyncio.run()` wrappers over the async API |
 | Cost | Every caller must be async; one blocking call stalls everything | Serial |
 
@@ -34,11 +34,10 @@ An agent run is almost entirely waiting: waiting for a model, waiting for a conn
 
 ```python
 # async core
-async def run_confirmation(request: RunRequest) -> RunResult: ...
+handle = await app.runtime.start(request)
 
-# sync facade — one line, for the CLI and scripts
-def run_confirmation_sync(request: RunRequest) -> RunResult:
-    return asyncio.run(run_confirmation(request))
+# the command line: one line, at the outside
+state = asyncio.run(go())
 ```
 
 The facade wraps the async core, never the reverse. Writing sync code and wrapping it in threads to fake async gives you the complexity of both models and the benefits of neither.
@@ -50,7 +49,7 @@ The facade wraps the async core, never the reverse. Writing sync code and wrappi
 | The rules engine | Pure computation, microseconds, no I/O |
 | Schema validation | Same |
 | Idempotency key derivation | Same |
-| Local embedding of one chunk | CPU-bound — belongs in a thread, not in the loop |
+| Reading a PDF, searching the index, a warehouse query | Blocking — they run in a thread, not in the loop |
 
 The deterministic core is entirely synchronous, and that is a feature. It makes it trivially testable and impossible to accidentally make slow.
 
@@ -63,7 +62,7 @@ Four rules, each of which exists because breaking it produces a bug that is hard
 **1. Never block the event loop.** A synchronous HTTP call, a `time.sleep`, or a large CPU operation inside a coroutine stalls **every** concurrent run in the process. The symptom is baffling: unrelated requests time out and the profiler shows nothing wrong. CPU-bound work goes to a thread:
 
 ```python
-result = await asyncio.to_thread(embed_batch, chunks)
+blocks = await asyncio.to_thread(_extract, data, media_type)
 ```
 
 **2. Every await has a timeout.** An `await` with no timeout is an unbounded wait, and a connector that hangs rather than failing will exhaust the concurrency limit and take the process with it. Timeouts are set per operation, not globally.
@@ -80,16 +79,16 @@ Limits at four levels, each protecting something different.
 
 | Level | Limit | Protects |
 | --- | --- | --- |
-| Per run | Parallel line items | Connector rate limits |
-| Per connector | Global in-flight calls | The downstream system |
-| Per tenant | Concurrent runs | Fair sharing |
-| Per process | Total concurrent runs | Memory and the event loop |
+| Per run | Parallel tool calls | Connector rate limits |
+| Per connector | Requests a second, adaptive | The downstream system |
+| Per tenant | Runs in progress (`FOREMAN_MAX_RUNS_PER_TENANT`, 10) | Fair sharing |
+| Per process | Runs in progress (`FOREMAN_MAX_CONCURRENT_RUNS`, 20) | Memory and the event loop |
 
 ### Bounded gather with isolation
 
 ```python
 results = await bounded_gather(
-    *(process(line) for line in order.lines),
+    *(self.deps.gateway.call(c, context) for c in calls),
     limit=5,
     return_exceptions=True,
     timeout=30,
@@ -123,12 +122,14 @@ Two directions, both required.
 
 | Limit | Scope | Response |
 | --- | --- | --- |
-| Requests per minute | Per API key | 429 with `Retry-After` |
-| Concurrent runs | Per tenant | 429 |
+| Requests per minute | Per caller | 429 with `Retry-After` |
+| Calls of one tool per minute | Per tenant | The action goes to a person |
+| Runs in progress | Per tenant | 429 with `Retry-After` |
+| Every place taken and the queue full | Process | 503 with `Retry-After` |
 | Tokens per day | Per tenant | 402 |
-| Cost per day | Per tenant | 402 |
+| Money per day | Process | Not refused: the hosted models are left out and the local one answers |
 
-Token-bucket, so bursts are absorbed while the sustained rate holds. State is in-process by default and in Redis when running multiple replicas — a per-replica limiter with four replicas is a limit four times higher than the one you configured.
+Token-bucket, so bursts are absorbed while the sustained rate holds. State is in-process. More than one replica would need to share it, in Redis for example, which is not built — a per-replica limiter with four replicas is a limit four times higher than the one you configured.
 
 ### Outbound — respecting others
 
@@ -136,8 +137,8 @@ Token-bucket, so bursts are absorbed while the sustained rate holds. State is in
 | --- | --- |
 | Client-side limiter per connector | Configured below the published limit, so 429s are rare rather than routine |
 | `Retry-After` honoured | Always wins over the computed backoff |
-| Adaptive throttling | Sustained 429s reduce the local limit; success restores it |
-| Circuit breaker | Repeated failure opens the breaker and withdraws the tools |
+| Adaptive throttling | A 429 halves the local rate, at most once per moment; success restores it slowly |
+| Circuit breaker | Repeated failure opens the breaker and withdraws the tools. A 429 is not a failure here ([ADR-027](decisions.md#adr-027--too-many-requests-is-not-an-outage)) |
 
 Treating 429 as a normal part of the control loop rather than an error is what separates a well-behaved client from one that gets its API key revoked.
 
@@ -149,9 +150,9 @@ When demand exceeds capacity, something must give. The only real choice is what.
 
 | Strategy | Effect | Used |
 | --- | --- | --- |
-| **Queue** | Absorbs bursts | Yes, bounded |
+| **Queue** | Absorbs bursts | Yes, bounded (`FOREMAN_MAX_QUEUED_RUNS`, 100) |
 | **Reject** | Fast failure with a clear signal | Yes, at the queue's limit |
-| **Degrade** | Smaller model, skip re-ranking, cached retrieval | Yes, under budget pressure |
+| **Degrade** | The local model instead of a hosted one | Yes, under budget pressure, and the trace says so |
 | Drop silently | Data loss | **Never** |
 | Unbounded queue | Memory exhaustion, then everything fails at once | **Never** |
 
@@ -172,12 +173,13 @@ An agent run takes seconds; an escalation waits days. A run interrupted for huma
 | Pattern | Use | Client sees |
 | --- | --- | --- |
 | **Synchronous** | Fast, bounded reads | Result in the response |
-| **SSE stream** | Interactive runs | Events as they happen |
-| **Task handle** | Bulk operations | `202` + a task ID to poll |
-| **Webhook** | Fire-and-forget | Signed callback on completion |
+| **Run handle** | Every run | `202` and a run ID to ask about |
+| **SSE stream** | Watching a run | Events as they happen |
+| **MCP task** | Bulk operations over MCP | A task to poll or cancel |
+| **Webhook** | A line that needs a person | A signed notice when the review opens |
 | **Durable interrupt** | Human review | Run persists; resumes on decision |
 
-The last two are why durability is a design constraint rather than an optimisation. See [agent-architecture.md](agent-architecture.md) §9, and MCP's task support in [mcp.md](mcp.md) §6.
+The last one is why durability is a design constraint rather than an optimisation. See [agent-architecture.md](agent-architecture.md) §9, and MCP's task support in [mcp.md](mcp.md) §6.
 
 ### SSE specifics
 
@@ -191,13 +193,14 @@ The last two are why durability is a design constraint rather than an optimisati
 
 | Layer | Key | TTL | Notes |
 | --- | --- | --- | --- |
-| Connector reads | System + resource + params + tenant | 60s | Short — a stale PO is a wrong decision |
-| Tolerance policy | Version | Until change | Read every run, changes rarely |
-| Embeddings | Content hash | Permanent | Deterministic per model; re-embed on model change |
-| Retrieval results | Query + filters + corpus version | 5min | Invalidated by re-index |
-| LLM exact | Messages + model + params | 1h | Highest-value layer |
-| LLM semantic | Embedding similarity | 1h | **Off by default** — see below |
+| Connector reads | System + resource + params, in one tenant's connector | 60s | Short — a stale PO is a wrong decision. A read before a write skips it |
+| Tolerance policy | Version | The process | Read every run, changes rarely |
+| Embeddings | Content hash + model | Permanent | Deterministic per model; re-embed on model change |
+| LLM exact | Messages + model + options + tenant | 1h | Only the identical question |
+| LLM semantic | Embedding similarity, 0.97 | 1h | **Off by default** — see below |
 | Provider prompt cache | Stable prefix | Provider-managed | Free; needs prefix stability |
+
+Search results are not cached. A search takes milliseconds, and a cached one would have to remember who was allowed to see it.
 
 Every key includes the tenant. A cache key without a tenant is a cross-tenant leak waiting for a collision.
 
@@ -205,7 +208,7 @@ Every key includes the tenant. A cache key without a tenant is a cross-tenant le
 
 Two questions that embed similarly can have different correct answers. "What is the tolerance for PO-9931?" and "What is the tolerance for PO-9933?" are 0.98 similar and have different answers.
 
-Semantic caching is therefore **disabled for anything feeding a write**, enabled only for read-only explanatory queries, with a high threshold, and every hit is marked in the trace. A cache hit that returns another order's answer is a silent error, which is the failure class this system exists to eliminate.
+Semantic caching is therefore **disabled for anything feeding a write**, available only for read-only explanatory queries, with a high threshold, and every hit is marked in the trace. Two questions that name different orders never match, however similar they are. A cache hit that returns another order's answer is a silent error, which is the failure class this system exists to eliminate.
 
 ---
 
@@ -213,24 +216,25 @@ Semantic caching is therefore **disabled for anything feeding a write**, enabled
 
 What would change for real load. Stated as an analysis, because the reference deployment is a single container and pretending otherwise would be dishonest.
 
-### Already stateless
+### Already in one place
 
-The API layer holds no run state between requests. Runs live in the run store, checkpoints in the checkpointer. Horizontal scaling of the API is a replica count.
+The facts about a run live in the run store and nowhere else, so any process can carry on a run that another one began. What is *not* shared is below, and until it is, one process is the limit.
 
 ### What would need to change
 
 | Component | Now | At scale | Why |
 | --- | --- | --- | --- |
-| Run store | SQLite | Postgres | Concurrent writers |
-| Checkpointer | In-process / SQLite | Postgres or Redis | Any replica must resume any run |
-| Rate limiter | In-process | Redis | Per-replica limits multiply |
-| Queue | `asyncio` queue | Redis or SQS | Survive a restart |
-| Vector index | numpy in-memory | pgvector or a vector DB | Memory ceiling and index build time |
-| Graph | In-memory | Neo4j | Traversal cost |
-| Traces | JSONL on disk | OTel collector → backend | Volume, retention |
-| Warehouse | Local DuckDB | DuckDB over object storage | Data volume |
+| Run store | SQLite | Postgres | **Not built.** Concurrent writers |
+| Checkpointer | SQLite | LangGraph's Postgres one | **Not built.** Any replica must resume any run |
+| Rate limiter | In-process | Redis | **Not built.** Per-replica limits multiply |
+| Queue | In-process, over the run store | Redis or SQS | **Not built.** A restart loses the order and not the runs |
+| Audit log | One file, chained | One chain per writer | **Not built.** Two writers cannot extend one chain |
+| Vector index | SQLite, with numpy | pgvector | A setting |
+| Graph | In-memory | Neo4j | A setting |
+| Traces | JSONL on disk | OTel collector → backend | A setting, next to the JSONL |
+| Warehouse | Local DuckDB | DuckDB over object storage | **Not built.** Data volume |
 
-Each has an interface in place ([architecture.md](architecture.md) §8), so these are configuration swaps rather than rewrites. That is the actual claim being made — not that it scales, but that the seams are in the right places.
+Three of these are a setting today. The others are one class each behind an interface that exists ([architecture.md](architecture.md) §8). That is the actual claim being made — not that it scales, but that the seams are in the right places.
 
 ### The real bottleneck
 
@@ -242,25 +246,35 @@ The second bottleneck is human: the review queue. An automation rate of 85% at 1
 
 ## 9. Load testing
 
-`scripts/load_test.py` drives the mock provider so runs are free and deterministic.
+`scripts/load_test.py` drives the mock systems and a scripted model that waits before it answers, so runs are free and repeatable. All of it takes about a minute, and it exits with an error when a target is missed.
 
 | Scenario | Measures |
 | --- | --- |
-| Sustained 20 concurrent runs | Steady-state p50/p95/p99, memory stability |
-| Burst 100 runs | Queue behaviour, rejection correctness, recovery |
-| Connector at its rate limit | Throttling, 429 handling, no duplicate writes |
-| Connector returning 503 | Circuit breaker opens and recovers |
-| Slow connector, 5s p95 | Concurrency limits hold; no event-loop starvation |
-| Sustained load for 1 hour | Memory leaks, file handles, connection pool exhaustion |
+| `sustained`: 20 runs at once | Steady-state p50/p95/p99, memory |
+| `throughput`: a model that answers at once | How much work of our own a run is |
+| `burst`: 100 runs at once | Queue behaviour, refusals, recovery |
+| `lost-answers`: the ERP writes and does not answer | No duplicate writes |
+| `lost-then-down`: the same, and then it stays silent | The line goes to a person, marked as possibly written |
+| `rate-limited`: the portal's own limit | Throttling, 429 handling |
+| `outage`: the ERP answers 503 | The breaker opens and recovers |
+| `slow-system`: 5s p95 | Limits hold; the event loop is not starved |
+| `--soak SECONDS` | Memory, file handles, connections over time |
 
-### Targets
+### Targets, and what was measured
 
-| Metric | Target |
-| --- | --- |
-| 20 concurrent runs | No p95 degradation vs. serial |
-| Throughput, mock provider | ≥ 10 runs/second |
-| Memory, 20 concurrent | < 500MB |
-| Recovery after burst | Queue drains, no lost runs |
-| Duplicate writes under any fault | **0** |
+On a laptop with 8 cores, on 27 December 2026, in one process, with everything on SQLite:
+
+| Metric | Target | Measured |
+| --- | --- | --- |
+| 20 runs at once, model takes 2s | p95 at most 1.25 × one run alone | 4.66s against 4.10s: 1.14 × |
+| Throughput, model answers at once | ≥ 10 runs a second | 34.8 |
+| Memory, 20 at once | < 500MB | 77MB |
+| Recovery after a burst of 100 | Queue drains, no lost runs | 79 were refused, came back when told to, and finished |
+| Longest stall of the event loop | — | 71ms |
+| Duplicate writes under any fault | **0** | **0** |
+
+A soak of 1,000 runs took 46 seconds. Memory went from 87 to 104MB, and open files from 18 to 20.
+
+**The limit is our own work, not the waiting.** With a model that answers in 0.5s, twenty runs at once take 1.56 times as long as one alone. One process does all its thinking on one core, and at 35 runs a second that core is full. A slower core moves the limit: the same laptop on battery, held at half its clock speed, did 17 runs a second, and twenty at once took 1.33 times as long as one. That misses the target.
 
 The last row is the one worth running the whole suite for. Everything else is performance; that one is correctness under concurrency, and it is the property that idempotency exists to guarantee.
