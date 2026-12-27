@@ -8,7 +8,18 @@ from typer.testing import CliRunner
 from foreman.cli import app
 from foreman.eval.cost_benchmark import TARGET, compare_costs, render_costs, saving
 from foreman.eval.pattern_benchmark import compare_patterns, render_patterns
+from foreman.eval.reading_benchmark import (
+    Reading,
+    Sample,
+    accuracy,
+    load_samples,
+    read_samples,
+    render_readings,
+)
+from foreman.providers.base import StepKind
+from foreman.providers.mock import MockProvider, Turn
 from foreman.runtime.patterns import PATTERNS
+from foreman.utils.clock import FakeClock
 
 #: An ordinary run, a mixed one, and one a person must decide.
 SOME = ["happy-path", "price-variance", "conflicting-source"]
@@ -53,3 +64,78 @@ def test_the_saving_can_be_held_to_a_floor(floor: str, code: int) -> None:
 
 def test_a_vendor_without_prices_cannot_be_compared() -> None:
     assert CliRunner().invoke(app, ["bench", "cost", "--vendor", "acme"]).exit_code == 2
+
+
+# --- Reading ------------------------------------------------------------------------------
+
+
+def _said(sample: Sample, **changes: object) -> dict[str, object]:
+    """What a perfect reader returns for a sample, with changes to the first line."""
+    lines: list[dict[str, object]] = [
+        {
+            "line_ref": a.ref,
+            "sku": a.sku,
+            "confirmed_quantity": a.quantity,
+            "unit_price": str(a.price),
+            "promised_date": a.due.isoformat() if a.due else None,
+            "remainder_date": a.rest.isoformat() if a.rest else None,
+            "extraction_confidence": 0.4 if a.doubtful else 0.97,
+        }
+        for a in sample.line
+    ]
+    lines[0] |= changes
+    return {"lines": lines}
+
+
+async def _read(samples: list[Sample], *answers: dict[str, object]) -> list[Reading]:
+    turns = iter(answers)
+    script = {StepKind.EXTRACT: lambda *_: Turn(data=next(turns))}
+    return await read_samples(MockProvider(script), samples, clock=FakeClock())
+
+
+async def test_a_perfect_reader_scores_everything_and_every_figure_is_on_the_page() -> None:
+    samples = load_samples()
+    readings = await _read(samples, *(_said(s) for s in samples))
+    assert accuracy(readings) == 1
+    # The check that lowers a confidence found every answer in its document.
+    assert [r.unnoticed for r in readings] == [[]] * len(samples)
+    text = render_readings(readings, "someone")
+    assert "100.0% of" in text
+    assert "0 wrong or unreadable fields passed as sure" in text
+
+
+async def test_an_invented_figure_is_wrong_and_does_not_pass_as_sure() -> None:
+    (sample,) = [s for s in load_samples() if s.name == "plain table"]
+    (found,) = await _read([sample], _said(sample, unit_price="11.99"))
+    assert found.wrong == ["WDG-101-A price: 11.99, not 11.75"]
+    assert found.unnoticed == []
+    assert found.right == found.fields - 1
+
+
+async def test_a_wrong_figure_that_is_on_the_page_passes_and_is_reported() -> None:
+    """The total of the line is in the document, so only the answer shows the mistake."""
+    (sample,) = [s for s in load_samples() if s.name == "line totals"]
+    (found,) = await _read([sample], _said(sample, unit_price="1100.00"))
+    assert found.unnoticed == ["CPL-030-B price: 1100.00, not 27.50"]
+    assert "**Passed as sure:** CPL-030-B" in render_readings([found], "someone")
+
+
+async def test_a_guess_at_a_smudge_is_only_right_when_it_is_doubted() -> None:
+    (sample,) = [s for s in load_samples() if s.name == "smudged scan"]
+    said = _said(sample)
+    said["lines"][1]["extraction_confidence"] = 0.95  # type: ignore[index]
+    (found,) = await _read([sample], said)
+    assert found.unnoticed == ["NUT-010-H cannot be read, and was read as sure"]
+
+
+async def test_lines_left_out_or_made_up_count_against_the_reader() -> None:
+    (sample,) = [s for s in load_samples() if s.name == "plain table"]
+    (found,) = await _read([sample], _said(sample, sku="WDG-999-Z"))
+    assert "WDG-101-A was not read" in found.wrong
+    assert "WDG-999-Z is not in the document" in found.wrong
+
+
+def test_the_scripted_model_is_not_asked_to_read() -> None:
+    result = CliRunner().invoke(app, ["bench", "reading"])
+    assert result.exit_code == 1
+    assert "Name a real one" in result.output
