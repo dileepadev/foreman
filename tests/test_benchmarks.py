@@ -19,6 +19,7 @@ from foreman.eval.reading_benchmark import (
 from foreman.providers.base import StepKind
 from foreman.providers.mock import MockProvider, Turn
 from foreman.runtime.patterns import PATTERNS
+from foreman.runtime.steps import CRITIQUE_BELOW
 from foreman.utils.clock import FakeClock
 
 #: An ordinary run, a mixed one, and one a person must decide.
@@ -124,7 +125,13 @@ async def test_a_guess_at_a_smudge_is_only_right_when_it_is_doubted() -> None:
     (sample,) = [s for s in load_samples() if s.name == "smudged scan"]
     said = _said(sample)
     said["lines"][1]["extraction_confidence"] = 0.95  # type: ignore[index]
+    # The check against the page doubts it, however sure the reader was.
     (found,) = await _read([sample], said)
+    assert found.unnoticed == []
+    assert found.lines[1][0] < CRITIQUE_BELOW
+    # Without the question mark nothing is wrong with the figure, and only the answer knows.
+    clear = sample.model_copy(update={"text": sample.text.replace("0.3?", "0.3 ")})
+    (found,) = await _read([clear], said)
     assert found.unnoticed == ["NUT-010-H cannot be read, and was read as sure"]
 
 
