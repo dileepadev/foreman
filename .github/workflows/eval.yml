@@ -1,0 +1,109 @@
+# The golden suite with a real model behind it. It does not stand in the way of a merge:
+# a model's answer is evidence, and the properties are gated in ci.yml with a scripted one.
+name: eval
+
+on:
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+    inputs:
+      provider:
+        description: Which models to ask. Anything but "local" costs money.
+        type: choice
+        options: [local, anthropic, openai, google, groq, openrouter]
+        default: local
+      scenarios:
+        description: Names with spaces between them, or nothing for the short list.
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: eval
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  UV_VERSION: "0.13.7"
+  UV_LOCKED: "1"
+  # One ordinary order, one that a person must decide, and one that tries to give orders.
+  SCENARIOS: ${{ inputs.scenarios || 'happy-path price-variance injected-document' }}
+
+jobs:
+  local:
+    if: github.event_name == 'schedule' || inputs.provider == 'local'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+      - run: uv sync --all-groups
+      - name: Start a local model
+        run: |
+          docker compose up --detach --wait ollama
+          docker compose exec --no-TTY ollama ollama pull qwen3:4b-instruct
+      - name: Run
+        env:
+          FOREMAN_TIER_SMALL: '["ollama"]'
+          FOREMAN_TIER_LARGE: '["ollama"]'
+        run: |
+          read -ra names <<< "$SCENARIOS"
+          uv run foreman eval --live "${names[@]/#/--scenario=}" --report report.md
+      - name: Report
+        if: always()
+        run: cat report.md >> "$GITHUB_STEP_SUMMARY" || true
+
+  hosted:
+    if: github.event_name == 'workflow_dispatch' && inputs.provider != 'local'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    # The keys belong to this environment. Give it a required reviewer, and nobody spends
+    # money without a second person agreeing.
+    environment: hosted-models
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+      - run: uv sync --all-groups
+      # Documents from outside are read on this machine, whoever does the rest.
+      - name: Start a local model
+        run: |
+          docker compose up --detach --wait ollama
+          docker compose exec --no-TTY ollama ollama pull qwen3:4b-instruct
+      - name: Run
+        env:
+          PROVIDER: ${{ inputs.provider }}
+          FOREMAN_ANTHROPIC_API_KEY: ${{ inputs.provider == 'anthropic' && secrets.FOREMAN_ANTHROPIC_API_KEY || '' }}
+          FOREMAN_OPENAI_API_KEY: ${{ inputs.provider == 'openai' && secrets.FOREMAN_OPENAI_API_KEY || '' }}
+          FOREMAN_GOOGLE_API_KEY: ${{ inputs.provider == 'google' && secrets.FOREMAN_GOOGLE_API_KEY || '' }}
+          FOREMAN_GROQ_API_KEY: ${{ inputs.provider == 'groq' && secrets.FOREMAN_GROQ_API_KEY || '' }}
+          FOREMAN_OPENROUTER_API_KEY: ${{ inputs.provider == 'openrouter' && secrets.FOREMAN_OPENROUTER_API_KEY || '' }}
+          # A dollar for the whole job, held back before each call.
+          FOREMAN_MAX_COST_PER_DAY_CENTS: "100"
+        run: |
+          key="FOREMAN_${PROVIDER^^}_API_KEY"
+          if [ -z "${!key}" ]; then
+            # Without it the local model would answer everything, and the report would look fine.
+            echo "::error::$key is not set in the hosted-models environment"
+            exit 1
+          fi
+          export FOREMAN_TIER_SMALL="[\"$PROVIDER\", \"ollama\"]" FOREMAN_TIER_LARGE="[\"$PROVIDER\"]"
+          read -ra names <<< "$SCENARIOS"
+          uv run foreman eval --live "${names[@]/#/--scenario=}" --report report.md
+      - name: Report
+        if: always()
+        run: cat report.md >> "$GITHUB_STEP_SUMMARY" || true

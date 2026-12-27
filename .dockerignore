@@ -1,0 +1,9 @@
+# Nothing gets in unless it is named here, so a .env or a trace never can.
+*
+!src
+!pyproject.toml
+!uv.lock
+!README.md
+!LICENSE
+**/__pycache__
+**/*.pyc
