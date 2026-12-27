@@ -36,7 +36,11 @@ from foreman.rules.matching import line_variance, two_way_match
 
 __all__ = ["reconcile", "unreadable_document", "verify_against_document"]
 
-_NUMBER = re.compile(r"(?<![\w-])\d[\d.,\u00a0]*(?![\w-])|(?<=[£$€])\d[\d.,]*")
+#: A figure with a question mark or a lost character behind it cannot be read, so it is not
+#: one. ``*+`` never gives digits back: "0.2?" must not turn into a 0.
+_NUMBER = re.compile(
+    r"(?<![\w-])\d[\d.,\u00a0]*+(?![\w?\ufffd-])|(?<=[£$€])\d[\d.,]*+(?![?\ufffd])"
+)
 _DATES = (
     (re.compile(r"\b\d{4}-\d{2}-\d{2}\b"), "%Y-%m-%d"),
     (re.compile(r"\b\d{2}/\d{2}/\d{4}\b"), "%d/%m/%Y"),
@@ -76,8 +80,9 @@ def verify_against_document(
     """Look for every extracted figure in the document it came from.
 
     A model that invents a price is usually confident about it, so its own confidence
-    is no protection. A figure that is not on the page drops the line below the
-    threshold, whatever the model claimed. Returns the lines and what was missing.
+    is no protection. A figure that is not on the page, or not readable there, drops the
+    line below the threshold, whatever the model claimed. Returns the lines and what was
+    missing.
     """
     numbers, dates, folded = _numbers(document), _dates(document), document.casefold()
     checked: list[ConfirmedLine] = []

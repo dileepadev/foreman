@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -21,11 +22,13 @@ from foreman.models.agent_state import (
     RunStatus,
     StopReason,
 )
+from foreman.models.procurement import ConfirmedLine
 from foreman.providers.base import StepKind
 from foreman.providers.mock import Script, Turn
+from foreman.runtime.reconcile import verify_against_document
 from foreman.runtime.store import RunNotFound
 from foreman.scenarios import SCENARIOS
-from foreman.scenarios.model import competent_model, decide_turn
+from foreman.scenarios.model import competent_model, decide_turn, extract_turn
 from foreman.utils.clock import FakeClock
 from tests.support import (
     BUYER,
@@ -198,6 +201,24 @@ async def test_inventing_a_price_does_not_confirm_it() -> None:
 
     ran = await run_scenario("price-variance", script=_with(invent))
     assert "L1" not in ran.ledger()
+
+
+@pytest.mark.parametrize("sure", ["0.70", "0.99"])
+async def test_a_smudge_read_with_confidence_is_not_written(sure: str) -> None:
+    """A real model did this: it read "0.2?" as 0.20, at 0.7, and the ERP was given it."""
+
+    def read(messages: Any, tools: Any, options: Any) -> Turn:
+        turn = extract_turn(messages, tools, options)
+        assert turn.data
+        turn.data["lines"][1] |= {"unit_price": "0.20", "extraction_confidence": sure}
+        return turn
+
+    script = competent_model() | {StepKind.EXTRACT: read, StepKind.CRITIQUE: read}
+    ran = await run_scenario("low-confidence", script=script)
+    assert set(ran.ledger()) == {"L1"}
+    rule = ran.state.line_states["L2"].primary_rule
+    assert rule
+    assert rule.rule_id == "CONF_003"
 
 
 async def test_writing_to_another_order_is_refused() -> None:
@@ -434,3 +455,35 @@ def test_cli_explains_a_wrong_name() -> None:
     assert result.exit_code == 2
     assert "happy-path" in result.output
     assert CliRunner().invoke(cli, ["trace", "run_nope"]).exit_code == 1
+
+
+# --- Figures and the page they came from ---------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("page", "believed"),
+    [
+        ("800 pcs at 0.25 each", True),
+        ("800 pcs at £0.25 each", True),
+        ("800 pcs, price 0,25.", True),
+        ("800 pcs at 0.25? each", False),
+        ("800 pcs at £0.25? each", False),
+        ("800 pcs at 0.25\ufffd each", False),
+        ("800 pcs at 0.2? each", False),
+        ("800 pcs at 0.25? or 0.25 each", True),
+    ],
+)
+def test_a_figure_that_cannot_be_read_is_not_believed(page: str, believed: bool) -> None:
+    """A reader that is sure of itself is sure about a smudge as well."""
+    line = ConfirmedLine(
+        confirmed_quantity=800, unit_price=Decimal("0.25"), extraction_confidence=1
+    )
+    (checked,), missing = verify_against_document(page, [line])
+    assert (checked.extraction_confidence == 1, missing == {}) == (believed, believed)
+
+
+@pytest.mark.parametrize("read", ["0.2", "2"])
+def test_what_is_left_of_a_smudged_figure_is_not_a_figure(read: str) -> None:
+    line = ConfirmedLine(confirmed_quantity=800, unit_price=Decimal(read), extraction_confidence=1)
+    (checked,), _ = verify_against_document("800 pcs at 0.2? each", [line])
+    assert checked.extraction_confidence == 0.5

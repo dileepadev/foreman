@@ -77,6 +77,7 @@ Work toward the initial release. Nothing has been tagged yet.
 - A misspelled provider name in a tier chain was silently skipped rather than reported. `provider_configured()` answered "not configured" for any unrecognised name, which is indistinguishable from a provider whose credential is simply absent. Unknown names are now rejected when settings load; a missing credential still skips, as documented.
 - Too many requests to a connector no longer count as an outage. The breaker opened on them and sent lines to people because Foreman was impatient.
 - A burst of refusals slows a connector down once, and not once for each refusal.
+- A price that could not be read could be written to the ERP. A real model read `0.2?` as 0.20 and was fairly sure of it, and the check against the page found the figure there. A figure with a question mark or a lost character behind it no longer counts as found, so the line goes to a person.
 - A write that was sent and never answered was reported as failed. It is now its own outcome, and the reviewer is told that it may already be written.
 - The trace view showed searches as `None of None` and did not know hand-offs and routing.
 - Settings that do not go together end the command with a sentence, and not with a stack trace.
