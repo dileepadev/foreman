@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+import os
 import re
-from collections.abc import Callable
+from collections.abc import AsyncIterator
 from datetime import date
 from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
 import pytest
+from pydantic import SecretStr
 
 from foreman.core.errors import TransientError
 from foreman.ingestion.pipeline import IngestionPipeline, load_folder
@@ -107,10 +109,25 @@ class _Record(dict[str, Any]):
         return dict(self)
 
 
-@pytest.fixture(params=[MemoryGraph, lambda: Neo4jGraph(FakeDriver())], ids=["memory", "neo4j"])
-def store(request: pytest.FixtureRequest) -> GraphStore:
-    make: Callable[[], GraphStore] = request.param
-    return make()
+@pytest.fixture(params=["memory", "stand-in", "neo4j"])
+async def store(request: pytest.FixtureRequest) -> AsyncIterator[GraphStore]:
+    if request.param == "memory":
+        yield MemoryGraph()
+        return
+    if request.param == "stand-in":
+        yield Neo4jGraph(FakeDriver())
+        return
+    url = os.environ.get("FOREMAN_TEST_NEO4J_URL")
+    if not url:
+        pytest.skip("FOREMAN_TEST_NEO4J_URL is not set")
+    neo4j = pytest.importorskip("neo4j")
+    # The database is the test's own and asks for no password, so any will do.
+    async with neo4j.AsyncGraphDatabase.driver(url, auth=("neo4j", "unused")) as db:
+        for tenant in ("demo", "other"):
+            await db.execute_query(f"MATCH (n:T_{tenant}) DETACH DELETE n")
+    graph = Neo4jGraph.connect(url, "neo4j", SecretStr("unused"))
+    yield graph
+    await graph.close()
 
 
 async def _plant(store: GraphStore) -> None:

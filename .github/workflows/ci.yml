@@ -87,9 +87,9 @@ jobs:
         env:
           PART: ${{ matrix.part }}
         run: |
-          # Retrieval has a job of its own, with a database.
+          # Search and the graph have a job of their own, with the databases.
           git ls-files 'tests/test_*.py' 'tests/**/test_*.py' | sort -u \
-            | grep -v '^tests/test_retrieval.py$' | awk -v part="$PART" 'NR % 4 == part' > files
+            | grep -vE '^tests/test_(retrieval|graph).py$' | awk -v part="$PART" 'NR % 4 == part' > files
           cat files
           xargs uv run pytest -q < files
 
@@ -105,6 +105,15 @@ jobs:
         ports: ["5432:5432"]
         options: >-
           --health-cmd "pg_isready -h 127.0.0.1" --health-interval 2s --health-retries 30
+      neo4j:
+        image: neo4j:5.26-community@sha256:1d8d184679210c332c1ce719bc6b4d17dbed03ee80c419d0c10296fe6ecf3fd5
+        env:
+          NEO4J_AUTH: none
+          NEO4J_dbms_usage__report_enabled: "false"
+        ports: ["7687:7687"]
+        options: >-
+          --health-cmd "wget -q --spider http://127.0.0.1:7474" --health-interval 2s
+          --health-retries 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -114,9 +123,10 @@ jobs:
           version: ${{ env.UV_VERSION }}
           enable-cache: true
       - run: uv sync --all-groups
-      # With the address set, the tests that need a database run and are not skipped.
-      - run: uv run pytest -q tests/test_retrieval.py
+      # With the addresses set, the tests that need a database run and are not skipped.
+      - run: uv run pytest -q tests/test_retrieval.py tests/test_graph.py
         env:
+          FOREMAN_TEST_NEO4J_URL: bolt://127.0.0.1:7687
           FOREMAN_TEST_PGVECTOR_URL: postgresql://postgres@127.0.0.1:5432/postgres
 
   base-install:
@@ -215,10 +225,21 @@ jobs:
       - run: scripts/smoke_test.sh foreman:ci
       - run: docker compose config --quiet
 
+  stack:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Every service at once, and proof that Foreman uses them and not its substitutes.
+      - run: scripts/stack_test.sh
+
   # One name to require in the branch settings, whatever the jobs above are called.
   all-green:
     if: always()
-    needs: [lint, types-and-contracts, test, retrieval, base-install, security, eval, image]
+    needs:
+      [lint, types-and-contracts, test, retrieval, base-install, security, eval, image, stack]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:

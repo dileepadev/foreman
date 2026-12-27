@@ -28,7 +28,7 @@ _BASES = (ROOT, ROOT / "src" / "foreman", ROOT / "src", ROOT / "docs", ROOT / "t
 #: Names that a run makes. They are not in the repository.
 _MADE = ("traces/", "warehouse/")
 #: Read by the tests, or the name of a document.
-_NOT_SETTINGS = {"FOREMAN_TEST_PGVECTOR_URL", "FOREMAN_SPEC"}
+_NOT_SETTINGS = {"FOREMAN_TEST_PGVECTOR_URL", "FOREMAN_TEST_NEO4J_URL", "FOREMAN_SPEC"}
 
 
 def _name(page: Path) -> str:
