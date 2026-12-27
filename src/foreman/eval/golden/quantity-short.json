@@ -1,0 +1,21 @@
+{
+  "status": "COMPLETED",
+  "stop_reason": "COMPLETED",
+  "steps": [
+    "gather: get_purchase_order(), get_supplier(), get_shipment()",
+    "extract",
+    "reconcile",
+    "act: confirm_order_line(L1)"
+  ],
+  "lines": {
+    "L1": "PARTIALLY_CONFIRMED by QTY_002 v1"
+  },
+  "written": {
+    "L1": [
+      80,
+      "18.00"
+    ]
+  },
+  "tokens": 3551,
+  "cost_cents": "0"
+}

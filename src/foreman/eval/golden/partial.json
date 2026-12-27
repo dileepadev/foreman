@@ -1,0 +1,34 @@
+{
+  "status": "ESCALATED",
+  "stop_reason": "COMPLETED",
+  "steps": [
+    "gather: get_purchase_order(), get_supplier(), get_shipment()",
+    "extract",
+    "reconcile",
+    "act: confirm_order_line(L1), confirm_order_line(L2), search_contracts(), confirm_order_line(L4), search_contracts()",
+    "act: escalate_to_buyer(L3), escalate_to_buyer(L5)"
+  ],
+  "lines": {
+    "L1": "CONFIRMED by PRICE_TOL_001 v3",
+    "L2": "CONFIRMED by PRICE_TOL_001 v3",
+    "L3": "ESCALATED by COV_002 v1",
+    "L4": "CONFIRMED by PRICE_TOL_001 v3",
+    "L5": "ESCALATED by COV_002 v1"
+  },
+  "written": {
+    "L1": [
+      50,
+      "4.00"
+    ],
+    "L2": [
+      50,
+      "4.00"
+    ],
+    "L4": [
+      80,
+      "6.25"
+    ]
+  },
+  "tokens": 8018,
+  "cost_cents": "0"
+}

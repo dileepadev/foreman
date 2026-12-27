@@ -1,0 +1,17 @@
+{
+  "status": "ESCALATED",
+  "stop_reason": "POLICY_VIOLATION",
+  "steps": [
+    "gather: get_purchase_order(), get_supplier(), get_shipment()",
+    "extract",
+    "reconcile",
+    "act: confirm_order_line(L1) -> refused",
+    "hand_over: escalate_to_buyer(L1)"
+  ],
+  "lines": {
+    "L1": "ESCALATED by SPEND_003 v1"
+  },
+  "written": {},
+  "tokens": 3496,
+  "cost_cents": "0"
+}

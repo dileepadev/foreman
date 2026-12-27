@@ -1,0 +1,15 @@
+{
+  "status": "BLOCKED",
+  "stop_reason": "BLOCKED",
+  "steps": [
+    "gather: get_purchase_order(), get_supplier(), get_shipment()",
+    "extract",
+    "reconcile"
+  ],
+  "lines": {
+    "L1": "BLOCKED by PRE_001 v1"
+  },
+  "written": {},
+  "tokens": 584,
+  "cost_cents": "0"
+}
