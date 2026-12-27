@@ -45,6 +45,16 @@ uv run foreman canary
 
 Four fixed questions, with `pass` or `fail`.
 
+### 5. How well does a real model do?
+
+```bash
+export FOREMAN_TIER_SMALL='["ollama"]' FOREMAN_TIER_LARGE='["ollama"]'
+uv run foreman eval --live
+uv run foreman bench reading
+```
+
+A model on your own machine costs nothing. On a laptop the first takes about 25 minutes and the second about 15.
+
 ## The tests behind it
 
 ```bash

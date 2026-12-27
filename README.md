@@ -11,7 +11,7 @@ Foreman handles a real business process — checking supplier order confirmation
 - A human approves anything that cannot be undone.
 
 > [!IMPORTANT]
-> **Current status: all six phases are built, and `v0.1.0` has not been released.** Two promises are still open: the scored judge has not been checked against people, so its scores decide nothing, and routing between small and large models saves 38% where the target was 60%. See [Status](#status).
+> **Current status: all six phases are built, and `v0.1.0` has not been released.** Two promises are still open: the scored judge has not been checked against people, so its scores decide nothing, and routing between small and large models saves 41% where the target was 60%. See [Status](#status).
 
 ---
 
@@ -165,6 +165,8 @@ export FOREMAN_TIER_SMALL='["ollama"]' FOREMAN_TIER_LARGE='["ollama"]'
 uv run foreman run --scenario happy-path
 ```
 
+With this model all twelve scenarios pass. A run takes between half a minute and four minutes on a laptop with a small GPU, because the model is slow and not because Foreman is. `foreman eval --live` repeats the measurement.
+
 > [!WARNING]
 > **Before you add a key for a paid provider, set a spending limit on that key at the vendor.** Foreman stops a run at 10 cents and a day at one dollar, and it checks before each call and not after. But those limits are code in this repository, and code can be wrong. The vendor's limit is the only one that holds even then.
 
@@ -172,16 +174,18 @@ uv run foreman run --scenario happy-path
 
 ## What was measured
 
-On one machine with 8 cores, with a scripted model, on 27 December 2026. Repeat it with the command shown.
+On one machine with 8 cores, on 27 December 2026, with a scripted model unless the table says otherwise. Repeat it with the command shown.
 
 | | Result | Command |
 | --- | --- | --- |
 | Recorded scenarios | 12 of 12 pass, with no silent mistakes | `foreman eval` |
+| The same with a real, free model | 12 of 12 pass with `qwen3:4b-instruct` on a laptop. Each was run once | `foreman eval --live` |
+| How well that model reads | All 139 fields of ten awkward, invented documents, and nothing wrong passed as sure | `foreman bench reading` |
 | Runs at once | 20 at once take 1.1 times as long as one alone, with a model that needs 2 seconds. On battery, at half the clock speed, 1.3 times | `python scripts/load_test.py` |
 | Speed | 34 runs a second, with a model that answers at once | the same |
 | Every answer from the ERP lost | Nothing written twice, and a person is told which lines may already be written | the same |
-| Four agent designs | All reach the right outcome. Planning first uses 36% fewer tokens than ReAct, and checking the work uses 29% more | `foreman bench patterns` |
-| Small and large models together | **38% cheaper than the large model alone. The target of 60% is missed.** | `foreman bench cost` |
+| Four agent designs | All reach the right outcome. Planning first uses 30% fewer tokens than ReAct, and checking the work uses 28% more | `foreman bench patterns` |
+| Small and large models together | **41% cheaper than the large model alone. The target of 60% is missed.** | `foreman bench cost` |
 
 The saving is smaller than planned because the scenarios are mostly the difficult cases, and those are the ones that need the large model. The number is reported as it is. [docs/models.md](docs/models.md) says more.
 
@@ -205,8 +209,7 @@ Phases ran in order because each one needs the last. Each ends with a checkpoint
 ### What has not been tried
 
 - **Hosted models.** The five hosted providers are tested against recorded wire formats, not against the vendors. Only Ollama has been run for real.
-- **Neo4j.** Its queries are tested against a stand-in for the driver. The Postgres, Langfuse and container setups have been run for real.
-- **CI on GitHub.** The workflows are checked, and their commands pass on a clean copy. They have not run on GitHub until the branch is pushed.
+- **The release workflow.** Nothing has been released. The checks before it run on every pull request, and they start every service in the compose file.
 
 Detailed checklists: [TODO.md](TODO.md). What each phase contains and how it is checked: [docs/FOREMAN_SPEC.md](docs/FOREMAN_SPEC.md#10-build-plan).
 

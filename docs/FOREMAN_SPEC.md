@@ -482,7 +482,7 @@ These targets are tested wherever a test is meaningful. The last column says wha
 | --- | --- | --- | --- |
 | Default configuration cost | $0.00 | Mock and local providers only | $0.00 |
 | Cost per run, routed configuration | < $0.02 | `foreman bench cost` | $0.015, with real prices and scripted answers |
-| Cost reduction, routed vs frontier-only | ≥ 60%, measured | `eval/cost_benchmark.py` | **38%. Missed** — [models.md](models.md) §4 |
+| Cost reduction, routed vs frontier-only | ≥ 60%, measured | `eval/cost_benchmark.py` | **41%. Missed** — [models.md](models.md) §4 |
 | Per-run hard ceiling | Configurable, default $0.10 | Budget guard raises `BudgetExceeded` | Tested |
 | Daily budget | Configurable, default $1.00 | Guard trips before the call, not after | Tested |
 
@@ -525,7 +525,7 @@ foreman/
 │
 ├── docs/                            # see §14
 │   └── phases/                      # how to check each phase by hand
-├── scripts/                         # load_test.py, smoke_test.sh, release_notes.py
+├── scripts/                         # load_test.py, smoke_test.sh, stack_test.sh, release_notes.py
 ├── tests/                           # one file per subject
 │   ├── conformance/                 # runs against every Runtime implementation
 │   ├── providers/                   # one contract, run against every provider
@@ -880,7 +880,7 @@ This is public. A few rules follow.
 
 ### Full project
 
-Each of these holds today on a clean copy, except the one about CI, which needs a push.
+Each of these holds today, on a clean copy and on GitHub.
 
 - Tests across every module, MCP protocol framing included
 - MCP server initialises over both stdio and Streamable HTTP, and fulfils `tools/list`, `tools/call`, `resources/read` and `prompts/get`

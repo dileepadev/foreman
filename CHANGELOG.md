@@ -18,7 +18,7 @@ Work toward the initial release. Nothing has been tagged yet.
 - Initial project scaffolding and community standards documentation.
 - Complete technical specification for Foreman, covering scope, capability coverage map, architecture, non-functional requirements, build plan and acceptance criteria.
 - Design documentation set: architecture, process decomposition, agent architecture, memory, MCP, integration, retrieval, models, tech stack, security, observability, evaluation, scalability, operations and runbook.
-- Twenty-nine architecture decision records, including the alternatives rejected and what was deliberately left out.
+- Thirty architecture decision records, including the alternatives rejected and what was deliberately left out.
 - Glossary and documentation index.
 - Phase-by-phase build plan with an explicit gate for each phase.
 - Python package scaffold: `uv` project on Python 3.12 with a `src/foreman/` layout, a committed lockfile, and eight dependency groups so the base install stays at four packages.
@@ -63,13 +63,15 @@ Work toward the initial release. Nothing has been tagged yet.
 **Measuring**
 
 - Traces on disk, and in Langfuse when switched on. A small warehouse turns them into metrics, with silent errors next to automation, always.
-- `foreman eval` checks every scenario by its properties and compares it with a recorded run.
+- `foreman eval` checks every scenario by its properties and compares it with a recorded run. With `--live` a real model answers, and it also passes when it obeys where the script does not.
+- `foreman bench reading` measures how well a model reads ten awkward documents with known answers, and whether a wrong figure could pass for a sure one.
 - A judge for what cannot be asserted, advisory until a person has graded the same runs. Shadow mode, drift reports, canary prompts and sampled audits.
 - Benchmarks for agent designs and cost, and a load test that breaks things on purpose.
 
 **Delivery**
 
 - A container image that runs without root, a compose file with every optional service, and workflows for checks, evaluation and release. Only a version tag publishes anything.
+- A test on every pull request that starts the whole compose file and looks into PostgreSQL, Neo4j and Langfuse for what Foreman wrote.
 - Tests for the licences of what is installed, and for the links and paths in the documentation.
 
 ### Fixed - v0.1.0
@@ -77,6 +79,9 @@ Work toward the initial release. Nothing has been tagged yet.
 - A misspelled provider name in a tier chain was silently skipped rather than reported. `provider_configured()` answered "not configured" for any unrecognised name, which is indistinguishable from a provider whose credential is simply absent. Unknown names are now rejected when settings load; a missing credential still skips, as documented.
 - Too many requests to a connector no longer count as an outage. The breaker opened on them and sent lines to people because Foreman was impatient.
 - A burst of refusals slows a connector down once, and not once for each refusal.
+- The first prompt never told the model to search the contracts, and a real model did not. Code now works out which lookups a line still needs, and the prompt says to follow it.
+- A model could name a contract passage that does not exist in the reason a reviewer reads. A small one copied it from the example in its prompt. It is now struck out.
+- A local model had five minutes for a whole answer, and a laptop needs more than that to read an order of eight lines. The limit is now for each silence.
 - A price that could not be read could be written to the ERP. A real model read `0.2?` as 0.20 and was fairly sure of it, and the check against the page found the figure there. A figure with a question mark or a lost character behind it no longer counts as found, so the line goes to a person.
 - A write that was sent and never answered was reported as failed. It is now its own outcome, and the reviewer is told that it may already be written.
 - The trace view showed searches as `None of None` and did not know hand-offs and routing.

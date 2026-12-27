@@ -1,6 +1,6 @@
 # Retrieval
 
-> Status: built. The Postgres backend is tested against a live database. The Neo4j backend is tested against a stand-in for its driver.
+> Status: built. The Postgres and Neo4j backends are tested against live databases on every pull request. On a machine without them, Neo4j is tested against a stand-in for its driver.
 
 Search inside a company has two requirements a demo does not have:
 

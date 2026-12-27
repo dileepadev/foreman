@@ -33,7 +33,7 @@ All four get 12 of 12 right. Planning first uses the fewest tokens.
 uv run foreman bench cost
 ```
 
-**38%, and the target was 60%.** The command says so itself.
+**41%, and the target was 60%.** The command says so itself.
 
 ### 4. Switch everything off
 
@@ -71,4 +71,4 @@ uv run pytest tests/conformance tests/providers tests/test_graph_runtime.py test
 
 ## What it does not do
 
-The hosted providers were tested against recorded forms of their answers and never with a real key. Ollama was used for real. CI has not run on GitHub yet: its commands were run on a clean copy.
+The hosted providers were tested against recorded forms of their answers and never with a real key. Ollama was used for real. The release workflow has not run, because nothing has been released.

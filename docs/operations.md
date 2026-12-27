@@ -1,6 +1,6 @@
 # Development and Operations
 
-> Status: built. The workflows have never run on GitHub: every command in them has been run by hand, and the first push will show the rest. Of the optional services, Postgres and Langfuse have been tried with this compose file; the Neo4j and Ollama containers have not been started here.
+> Status: built. Every pull request runs the checks on GitHub, and one job starts the whole compose file and looks for what Foreman wrote there. The release workflow has not run, because nothing has been released.
 
 How the project is built, packaged, tested, shipped and maintained. Aimed at someone cloning the repository for the first time and at whoever has to keep it running afterwards.
 
@@ -200,7 +200,7 @@ Nobody can call a new container until it has a key:
 docker compose exec foreman foreman keys create my-client --role buyer
 ```
 
-The key is printed once. `scripts/smoke_test.sh` builds on the same steps to try an image from the outside.
+The key is printed once. `scripts/smoke_test.sh` builds on the same steps to try an image from the outside. `scripts/stack_test.sh` starts every service in the compose file, switches them all on, and looks into Postgres, Neo4j and Langfuse for what Foreman wrote. Of Ollama it only asks for an answer, because a model is a download of its own. It uses its own project name and volumes, and the first time it downloads several GB.
 
 ---
 
@@ -213,14 +213,15 @@ flowchart LR
     PR[pull request] --> L["lint — ruff check, ruff format"]
     PR --> T["types — mypy strict"]
     PR --> C["contracts — import-linter, the architecture invariants"]
-    PR --> S["test — pytest in four parts, and retrieval against a real Postgres"]
+    PR --> S["test — pytest in four parts, and search and the graph against a real Postgres and Neo4j"]
     PR --> I["base-install — four packages, no extras"]
     PR --> X["security — attack corpus, secret scan, dependency audit"]
     PR --> E["eval — golden suite, benchmarks, load with faults"]
     PR --> B["image — build and try, no push"]
+    PR --> K["stack — every service in the compose file, started and used"]
 ```
 
-All jobs run in parallel, and `all-green` passes only when every one of them has. That is the one check to require in the branch settings, which nobody has done yet. The evaluation gate is the distinctive one: **a pull request that regresses the golden traces, or raises cost per run by more than 20%, does not merge.** Thresholds and reporting: [evaluation.md](evaluation.md) §9.
+All jobs run in parallel, and `all-green` passes only when every one of them has. That is the one check to require in the branch settings, which has not been done. The evaluation gate is the distinctive one: **a pull request that regresses the golden traces, or raises cost per run by more than 20%, does not merge.** Thresholds and reporting: [evaluation.md](evaluation.md) §9.
 
 ### CI uses no paid API
 
@@ -236,7 +237,7 @@ The same checks again, and nothing is published ([ADR-029](decisions.md#adr-029-
 
 ### Caching
 
-`astral-sh/setup-uv` with its cache enabled, keyed on `uv.lock`, and Docker's layers in the Actions cache. The aim is a gate under five minutes, which only GitHub can confirm. A gate that short is one people wait for instead of merging around.
+`astral-sh/setup-uv` with its cache enabled, keyed on `uv.lock`, and Docker's layers in the Actions cache. The aim is a gate under five minutes, and it takes about three. A gate that short is one people wait for instead of merging around.
 
 ---
 

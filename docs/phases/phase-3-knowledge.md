@@ -43,4 +43,4 @@ uv run pytest tests/test_retrieval.py tests/test_graph.py tests/test_ingestion.p
 
 ## What it does not do
 
-There is no re-ranker. The default embedding is a hash of letter groups; `FOREMAN_EMBEDDING_MODEL` names a real one in Ollama. The tests of the PostgreSQL index need a server, and `FOREMAN_TEST_PGVECTOR_URL` that points to it. Neo4j has been tested only against a stand-in for its driver.
+There is no re-ranker. The default embedding is a hash of letter groups; `FOREMAN_EMBEDDING_MODEL` names a real one in Ollama. The tests against a real PostgreSQL and a real Neo4j need `FOREMAN_TEST_PGVECTOR_URL` and `FOREMAN_TEST_NEO4J_URL`. CI has both. Elsewhere those tests are skipped, and Neo4j is tested against a stand-in for its driver.

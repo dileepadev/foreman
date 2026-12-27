@@ -1,6 +1,6 @@
 # Evaluation
 
-> Status: built, except the 100 runs graded by a person that the judge needs before its scores may block anything (§4). Extraction accuracy with a real model has not been measured (§5).
+> Status: built, except the 100 runs graded by a person that the judge needs before its scores may block anything (§4). Extraction is measured on ten invented documents and not on real ones (§5).
 
 Testing a deterministic function is a truth table. Testing a probabilistic system is a distribution, a threshold and an argument about what "correct" means. This document is that argument, settled in advance.
 
@@ -150,7 +150,7 @@ Evaluating end to end only tells you the system got worse, not where. Each compo
 
 | Component | Metrics | Target | State |
 | --- | --- | --- | --- |
-| Extraction | Field accuracy, hallucination rate, confidence calibration | ≥ 0.95 accuracy; hallucination 0 | **Not measured with a real model.** A value the document does not contain is caught by a check in code, which is tested |
+| Extraction | Field accuracy, hallucination rate, confidence calibration | ≥ 0.95 accuracy; hallucination 0 | **Met by `qwen3:4b-instruct`, a free local model:** all 139 fields of ten invented documents, and nothing wrong passed as sure (`foreman bench reading`, 27 December 2026, one run). A value the document does not contain is caught by a check in code |
 | Retrieval | Recall@10, MRR, exact-identifier recall | ≥ 0.90 / ≥ 0.70 / 1.00 | Met, and asserted in `tests/test_retrieval.py` |
 | Generation | Groundedness, citation validity | ≥ 0.95 / 1.00 | An answer whose citation does not hold is refused in code, so the second is 1.00 by construction |
 | Routing | Correct-tier rate, cost saving | ≥ 0.90; ≥ 60% saving | **Saving missed: 41%** ([models.md](models.md) §4) |
@@ -159,7 +159,7 @@ Evaluating end to end only tells you the system got worse, not where. Each compo
 
 ### Confidence calibration
 
-An extraction reporting 0.9 confidence should be right about 90% of the time. Plotting predicted confidence against observed accuracy shows whether the number means anything. That needs real documents with known answers, which this repository does not have, so it is not done. **An overconfident extractor is worse than an unconfident one**, because the confidence gate is what routes low-confidence lines to a human — a miscalibrated gate silently stops working.
+An extraction reporting 0.9 confidence should be right about 90% of the time. Plotting predicted confidence against observed accuracy shows whether the number means anything. `foreman bench reading` shows it in three bands, for ten invented documents. That is enough to see a model that is sure of what it cannot read, and too little for a curve: real documents with known answers would be needed, and this repository has none. **An overconfident extractor is worse than an unconfident one**, because the confidence gate is what routes low-confidence lines to a human — a miscalibrated gate silently stops working.
 
 ---
 

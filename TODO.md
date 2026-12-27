@@ -25,16 +25,16 @@ What each phase delivered and how to see it work: [docs/phases/](docs/phases/).
 ## Still open for v0.1.0
 
 - [ ] **Grade 100 runs by hand**, with `foreman judge sheet` and `foreman judge calibrate`. Until then the judge's scores decide nothing. Only a person can do this
-- [ ] **See CI pass on GitHub.** Its commands pass on a clean copy; the workflows themselves have not run yet. Then require `all-green` in the branch settings, and give the `release` and `hosted-models` environments a reviewer
-- [ ] **Decide about the 60% saving.** Routing saves 38% on the golden suite. Either the target changes, or the suite gets the ordinary orders that a real week is made of
-- [ ] Try one hosted provider for real with `foreman eval --live`, with a spending limit on the key
-- [ ] Start the Neo4j and Ollama containers from `docker-compose.yml` once. Ollama itself has been used; Neo4j has only been tested against a stand-in for its driver
+- [ ] Require `all-green` in the branch settings, and give the `release` and `hosted-models` environments a reviewer
+- [ ] **Decide about the 60% saving.** Routing saves 41% on the golden suite. Either the target changes, or the suite gets the ordinary orders that a real week is made of
+- [ ] Try one hosted provider for real with `foreman eval --live`. Some offer a free key. Set a spending limit on any other. A free local model has passed all twelve scenarios
 - [ ] The release itself: the date in the changelog, then the tag
 
 ## Known limits, on purpose
 
 - One process. More than one needs a shared run store, limiter and audit log — [docs/scalability.md](docs/scalability.md#8-scaling-out)
 - Nothing runs on a schedule by itself: review ageing, expiry, canaries and drift reports are commands for a scheduler — [docs/operations.md](docs/operations.md#9-sustaining-engineering)
+- The reason that a reviewer reads is in the model's words. Rules and sources in it are checked, and figures are not: a small model once wrote 0.525% where the difference is 4.2%. The figures shown beside it come from code
 - Webhooks go out. There is no endpoint for ones that come in
 - MCP sampling and roots, and the written summary of a long history, work and are tested, and no scenario uses them
 - No re-ranker and no hosted embeddings
@@ -283,14 +283,14 @@ Secret masking was on this list and is now an automated test instead —
 - [x] Document the provider-side per-key spend cap in the README — the only ceiling that does not depend on our code being correct
 - [x] `providers/cache.py` — exact, semantic (off by default) and prompt cache
 - [x] `eval/cost_benchmark.py` — routed vs frontier-only
-- [ ] ≥ 60% saving at equal quality. **Measured: 38%**, with scripted answers, so quality is not measured
+- [ ] ≥ 60% saving at equal quality. **Measured: 41%**, with scripted answers, so quality is not measured
 - [x] Multi-stage `Dockerfile` with `uv sync --locked --no-editable`, non-root user, healthcheck
 - [x] `docker-compose.yml` — Neo4j, Postgres+pgvector, Ollama, Langfuse, all optional
 - [x] `.github/workflows/ci.yml` — lint, types, import contracts, tests, security corpus, **evaluation gate**
 - [x] Every degradation-ladder fallback exercised in CI
 - [x] `scripts/load_test.py` and the performance targets
 - [x] **Gate:** conformance suite passes against both runtimes · an interrupted run resumes after process restart · the router shows a measured cost reduction
-- [ ] **Gate, the rest:** CI green on GitHub · `docker compose up` starts the stack. Foreman, Postgres and Langfuse have been started; the Neo4j and Ollama containers have not
+- [x] **Gate, the rest:** CI green on GitHub · `docker compose up` starts the stack, which `scripts/stack_test.sh` proves on every pull request
 
 ---
 
