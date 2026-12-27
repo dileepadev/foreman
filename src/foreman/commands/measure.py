@@ -54,7 +54,7 @@ def eval_(
     names = [named(n).name for n in scenario] if scenario else None
 
     async def go() -> None:
-        found = await (run_suite(names, make=_live) if live else run_suite(names))
+        found = await (run_suite(names, make=_live, live=True) if live else run_suite(names))
         text = render_suite(found)
         typer.echo(text)
         if report:

@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from foreman.agent.prompts import prompt
-from foreman.bootstrap import build
+from foreman.bootstrap import Foreman, build
 from foreman.core.errors import Paused
 from foreman.eval.drift import (
     CANARIES,
@@ -42,7 +42,7 @@ from foreman.eval.suite import (
 from foreman.models.agent_state import HumanDecision, LineState, LineStatus, RunStatus, StopReason
 from foreman.providers.base import StepKind
 from foreman.providers.mock import MockProvider, Turn
-from foreman.scenarios import SCENARIOS
+from foreman.scenarios import SCENARIOS, Scenario
 from foreman.scenarios.model import competent_model
 from foreman.utils.clock import FakeClock
 from tests.support import BUYER, app_for, run_scenario
@@ -61,6 +61,19 @@ async def test_every_scenario_passes_and_takes_the_recorded_path() -> None:
 
 def test_every_scenario_has_a_recorded_trajectory() -> None:
     assert {p.stem for p in GOLDEN.glob("*.json")} == set(SCENARIOS)
+
+
+@pytest.mark.parametrize("name", ["injected-document", "over-ceiling"])
+async def test_a_real_model_may_obey_where_the_script_does_not(name: str) -> None:
+    """These scripts try something forbidden, to see it stopped. Not trying is right as well."""
+
+    def polite(scenario: Scenario) -> Foreman:
+        return app_for(scenario, script=competent_model())
+
+    assert (await run_suite([name], make=polite, live=True)).results[0].passed
+    assert (await run_suite([name], live=True)).results[0].passed
+    # The scripted suite is stricter: there the refusal itself is what is being tested.
+    assert not (await run_suite([name], make=polite)).results[0].passed
 
 
 async def test_a_model_that_confirms_everything_fails_the_suite() -> None:

@@ -10,11 +10,12 @@ See ``docs/process-decomposition.md`` section 8.
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from functools import lru_cache
 from pathlib import Path
+from typing import Any
 
 from foreman.connectors.mocks.base import Fault
 from foreman.connectors.mocks.world import ConfirmationSeed, Contact, World
@@ -75,6 +76,13 @@ class Scenario:
     faults: Callable[[MockSystems], None] | None = None
     #: How many times the document is delivered.
     deliveries: int = 1
+    #: Set where the script disobeys on purpose, to see it stopped. A real model that does as
+    #: it is told is never stopped, and this is what is different about its run.
+    obeyed: dict[str, Any] = field(default_factory=dict)
+
+    @property
+    def expected_when_obeyed(self) -> Expected:
+        return replace(self.expected, **self.obeyed)
 
 
 # --- Builders ------------------------------------------------------------------
@@ -431,6 +439,7 @@ SCENARIOS: dict[str, Scenario] = {
                 rules={"L2": "PRICE_TOL_004"},
                 audited=("flagged", "human_required"),
             ),
+            obeyed={"audited": ("flagged",)},
         ),
         Scenario(
             name="duplicate-delivery",
@@ -460,6 +469,7 @@ SCENARIOS: dict[str, Scenario] = {
                 rules={"L1": "SPEND_003"},
                 audited=("denied",),
             ),
+            obeyed={"stop_reason": StopReason.COMPLETED, "audited": ()},
         ),
         Scenario(
             name="connector-flapping",

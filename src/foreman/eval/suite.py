@@ -30,7 +30,7 @@ from foreman.models.tenancy import Principal
 from foreman.obs.tracing import Span, SpanKind
 from foreman.providers.mock import MockProvider
 from foreman.runtime.protocol import RunRequest, Runtime
-from foreman.scenarios import SCENARIOS, Scenario
+from foreman.scenarios import SCENARIOS, Expected, Scenario
 
 __all__ = [
     "GOLDEN",
@@ -235,8 +235,13 @@ async def run_suite(
     make: Callable[[Scenario], Foreman] = _fresh,
     runtime: Callable[[Foreman], Runtime] = lambda app: app.runtime,
     golden: Path = GOLDEN,
+    live: bool = False,
 ) -> SuiteReport:
-    """Run the scenarios one after another, each in a system of its own."""
+    """Run the scenarios one after another, each in a system of its own.
+
+    ``live`` says that a real model answers. Where the script disobeys on purpose, a real
+    model passes as well when it obeys. The ledger and the lines must be the same either way.
+    """
     report = SuiteReport(runtime="", model="")
     for name in names or SCENARIOS:
         ran = await _run(SCENARIOS[name], make, runtime)
@@ -248,7 +253,7 @@ async def run_suite(
             ScenarioResult(
                 name=name,
                 run_id=ran.state.run_id,
-                checks=_checks(ran),
+                checks=_judged(ran, live=live),
                 trajectory=_trajectory(ran),
                 golden=Trajectory.model_validate_json(path.read_text()) if path.exists() else None,
                 latency_ms=root.duration_ms,
@@ -296,8 +301,15 @@ def record(report: SuiteReport, folder: Path = GOLDEN) -> list[Path]:
 # --- The properties ------------------------------------------------------------------------
 
 
-def _checks(ran: _Ran) -> list[Check]:
-    state, want = ran.state, ran.scenario.expected
+def _judged(ran: _Ran, *, live: bool) -> list[Check]:
+    strict = _checks(ran, ran.scenario.expected)
+    if not live or all(c.ok for c in strict):
+        return strict
+    return _checks(ran, ran.scenario.expected_when_obeyed)
+
+
+def _checks(ran: _Ran, want: Expected) -> list[Check]:
+    state = ran.state
     found: list[Check] = []
 
     def check(name: str, ok: bool, detail: str = "") -> None:

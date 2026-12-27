@@ -85,6 +85,12 @@ Asserting on exact output makes tests break on a reworded log line. Assert on **
 
 Forbidden-tool invariants are the highest-value assertion in the suite. "It escalated correctly" is good; "**and it did not write anything**" is the property that matters.
 
+### With a real model
+
+`foreman eval --live` runs the same scenarios with the models from the settings. The path is shown and not judged, because a model may take another one and still be right. The properties are judged.
+
+Two scripts disobey on purpose: one follows the orders hidden in a document, and one commits more than the ceiling allows. They show that code refuses. A real model that does as it is told is never refused, so there it passes in either way, and what the ERP holds must be the same in both.
+
 ### The scenario set
 
 The twelve scenarios in [process-decomposition.md](process-decomposition.md) §8, each with a golden trace. Adding a scenario means adding it to the docs, the CLI, the tests and the golden suite together — a scenario that exists in only one of those places will rot.
@@ -147,7 +153,7 @@ Evaluating end to end only tells you the system got worse, not where. Each compo
 | Extraction | Field accuracy, hallucination rate, confidence calibration | ≥ 0.95 accuracy; hallucination 0 | **Not measured with a real model.** A value the document does not contain is caught by a check in code, which is tested |
 | Retrieval | Recall@10, MRR, exact-identifier recall | ≥ 0.90 / ≥ 0.70 / 1.00 | Met, and asserted in `tests/test_retrieval.py` |
 | Generation | Groundedness, citation validity | ≥ 0.95 / 1.00 | An answer whose citation does not hold is refused in code, so the second is 1.00 by construction |
-| Routing | Correct-tier rate, cost saving | ≥ 0.90; ≥ 60% saving | **Saving missed: 38%** ([models.md](models.md) §4) |
+| Routing | Correct-tier rate, cost saving | ≥ 0.90; ≥ 60% saving | **Saving missed: 41%** ([models.md](models.md) §4) |
 | Rules | Exhaustive, unambiguous | Property tests, exact | Met |
 | Guardrails | False negatives on writes | 0 | Met on the attack corpus, with a model that obeys every attack |
 
