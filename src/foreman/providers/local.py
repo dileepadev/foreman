@@ -6,7 +6,10 @@ thinks aloud first, and how much context it is given.
 
 from __future__ import annotations
 
+import asyncio
 import ipaddress
+from collections.abc import AsyncIterator
+from typing import Any
 from urllib.parse import urlsplit
 
 import httpx
@@ -50,10 +53,24 @@ def stays_here(url: str) -> bool:
     return address.is_loopback or address.is_private
 
 
+async def each_within(pieces: AsyncIterator[Any], seconds: float) -> AsyncIterator[Any]:
+    """Every piece, as long as none of them takes longer than this to arrive."""
+    while True:
+        async with asyncio.timeout(seconds):
+            try:
+                piece = await anext(pieces)
+            except StopAsyncIteration:
+                return
+        yield piece
+
+
 class OllamaProvider(Adapter):
     name = "ollama"
-    #: A laptop reading a long document takes minutes, and it is not stuck.
+    #: A laptop may read for minutes before the first word. After that, eight lines of an
+    #: order take it five more. So the limit is for a silence, and never for a long answer:
+    #: how long that can get is limited by its tokens.
     patience = 5.0
+    piecemeal = True
 
     def __init__(
         self,
@@ -84,7 +101,7 @@ class OllamaProvider(Adapter):
         response_model: type[BaseModel] | None,
         options: CallOptions,
     ) -> Answer:
-        reply = await self._client.chat(
+        pieces = await self._client.chat(
             model=self.model_id,
             messages=[{"role": m.role, "content": m.content} for m in messages],
             tools=[
@@ -107,18 +124,28 @@ class OllamaProvider(Adapter):
                 # The default is small, and what does not fit is cut off without a word.
                 "num_ctx": self.price.context,
             },
+            stream=True,
         )
+        text: list[str] = []
+        asked: list[Any] = []
+        reply = None
+        async for piece in each_within(pieces, self._limit(options)):
+            text.append(piece.message.content or "")
+            asked += piece.message.tool_calls or []
+            reply = piece
+        if reply is None or not reply.done:
+            raise TransientError(f"{self.name}: the answer stopped in the middle")
         calls = [
             ToolCall(
                 call_id=f"{options.step}-{options.call_index}-{i}",
                 name=call.function.name,
                 arguments=arguments_of(dict(call.function.arguments)),
             )
-            for i, call in enumerate(reply.message.tool_calls or [])
+            for i, call in enumerate(asked)
         ]
         finish = reply.done_reason or "stop"
         return Answer(
-            content=reply.message.content or "",
+            content="".join(text),
             tool_calls=calls,
             usage=Usage(
                 input_tokens=reply.prompt_eval_count or 0, output_tokens=reply.eval_count or 0
@@ -136,6 +163,9 @@ class OllamaProvider(Adapter):
                     f"{self.name}: {self.model_id} is not here. Get it with: "
                     f"ollama pull {self.model_id}"
                 )
+            if error.status_code < 400:
+                # It had begun to answer, and then something broke.
+                return TransientError(f"{self.name}: the answer stopped in the middle")
             return http_failure(self.name, error.status_code, detail=error.error)
         if isinstance(error, httpx.TransportError | ConnectionError):
             return TransientError(f"{self.name}: could not connect. Is it running?")

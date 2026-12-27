@@ -8,9 +8,10 @@ from typing import Any
 import pytest
 from pydantic import BaseModel
 
-from foreman.core.errors import PermanentError
+from foreman.core.errors import PermanentError, TransientError
 from foreman.providers.base import CallOptions, Message, ModelTier, StepKind
 from foreman.providers.schema import inlined, strict
+from foreman.providers.vendor import NoAnswer
 from tests.providers.test_contract import ASK, OPTIONS, TOOL, Count
 from tests.providers.wire import PRICE, Say, make
 
@@ -137,10 +138,30 @@ def test_references_are_written_out() -> None:
         inlined(Tree.model_json_schema())
 
 
+async def test_a_slow_model_may_finish_and_a_silent_one_may_not() -> None:
+    """On a laptop, eight lines of an order take longer than any limit for one answer."""
+    wire = make("ollama")
+    text = "one two three four five six seven eight nine ten"
+    # Five times the seconds that are asked for: 0.1 for each silence.
+    options = CallOptions(step=StepKind.DECIDE, timeout_seconds=0.02)
+    wire.say = Say(text=text, pause=0.03)
+    assert (await wire.provider.complete(ASK, options=options)).content == text
+    wire.say = Say(text=text, pause=0.5)
+    with pytest.raises(NoAnswer, match=r"no answer in 0\.1s"):
+        await wire.provider.complete(ASK, options=options)
+
+
+@pytest.mark.parametrize("breaks", ["middle", "error"])
+async def test_half_an_answer_is_not_an_answer(breaks: str) -> None:
+    wire = make("ollama")
+    wire.say = Say(text='{"lines": []}', breaks=breaks)
+    with pytest.raises(TransientError, match="stopped in the middle"):
+        await wire.provider.complete(ASK, options=CallOptions(step=StepKind.EXTRACT))
+
+
 async def test_a_call_that_is_not_answered_in_time_is_dropped() -> None:
     wire = make("groq")
     wire.say = Say(text="ok")
-    from foreman.providers.vendor import NoAnswer
 
     async def forever(*_: object) -> None:
         import asyncio

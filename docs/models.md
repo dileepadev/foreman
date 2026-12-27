@@ -62,6 +62,10 @@ The router will not send a step to a provider that cannot handle it. The structu
 
 `ProviderResponse` always carries content or a tool call, plus input tokens, output tokens, cached tokens, latency, the resolved model identifier and the computed cost. **Every call is accounted, including the ones that fail**, because a retry storm against a frontier model is a bill whether or not it produced anything.
 
+### A local model is timed by its silences
+
+A hosted model gets one limit for the whole answer. A laptop writes about four tokens a second, so eight lines of an order take longer than any limit that would still catch a model that hangs. The Ollama adapter therefore reads the answer as it is written, and the limit is for each silence. How long an answer can get is limited by its tokens. An answer that stops in the middle is a failed call and never half a result.
+
 ### The mock is not a stub
 
 `providers/mock.py` plays a scripted sequence keyed by scenario. It is the reason the whole agent is testable with no network, no key and no cost, and it is why CI is deterministic. Every scenario in the golden suite has a script, so a test failure means the agent's logic changed — never that a model had a different day.

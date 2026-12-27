@@ -100,6 +100,9 @@ class Adapter:
     local = False
     #: How much longer than asked this one is waited for.
     patience = 1.0
+    #: Whether that limit is for each silence, which the adapter then keeps itself, and not
+    #: for the whole answer.
+    piecemeal = False
 
     def __init__(self, model: Model, *, clock: Clock | None = None) -> None:
         self.model_id = model.model_id
@@ -116,9 +119,9 @@ class Adapter:
         options: CallOptions,
     ) -> ProviderResponse:
         started = self._clock.monotonic()
-        limit = options.timeout_seconds * self.patience
+        limit = self._limit(options)
         try:
-            async with asyncio.timeout(limit):
+            async with asyncio.timeout(None if self.piecemeal else limit):
                 answer = await self._ask(messages, tools or [], response_model, options)
         except TimeoutError as exc:
             raise NoAnswer(f"{self.name}: no answer in {limit:g}s") from exc
@@ -152,6 +155,9 @@ class Adapter:
     @abstractmethod
     def _understood(self, error: Exception) -> ForemanError:
         """The vendor's error, as one of ours."""
+
+    def _limit(self, options: CallOptions) -> float:
+        return options.timeout_seconds * self.patience
 
     def _room(self, options: CallOptions) -> int:
         """Output tokens to allow. Thinking is output, so it gets room of its own."""

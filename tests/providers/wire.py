@@ -6,8 +6,10 @@ same tests can be asked of all of them.
 
 from __future__ import annotations
 
+import asyncio
 import json
-from collections.abc import Callable
+import re
+from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any
@@ -48,8 +50,11 @@ class Say:
     output: int = 20
     status: int = 200
     headers: dict[str, str] = field(default_factory=dict)
-    #: Fails before any answer: "connect" or "timeout".
+    #: Fails before any answer, "connect" or "timeout". A local model can also stop in the
+    #: "middle" of one, or send an "error" there.
     breaks: str = ""
+    #: Seconds before each word of a local model.
+    pause: float = 0.0
 
 
 @dataclass
@@ -155,6 +160,33 @@ def _ollama(say: Say) -> dict[str, Any]:
     }
 
 
+class _Pieces(httpx.AsyncByteStream):
+    """Ollama's answer as it is written: a line of JSON for each word, and then the totals."""
+
+    def __init__(self, whole: dict[str, Any], say: Say) -> None:
+        self._whole, self._say = whole, say
+
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        message = self._whole["message"]
+        part = {"model": self._whole["model"], "done": False}
+        words = re.findall(r"\S+\s*|\s+", message["content"]) or [""]
+        for word in words:
+            await asyncio.sleep(self._say.pause)
+            yield _line(part | {"message": {"role": "assistant", "content": word}})
+        if self._say.breaks == "middle":
+            return
+        if self._say.breaks == "error":
+            yield _line({"error": "the runner stopped"})
+            return
+        for call in message.get("tool_calls", []):
+            yield _line(part | {"message": message | {"content": "", "tool_calls": [call]}})
+        yield _line(self._whole | {"message": {"role": "assistant", "content": ""}})
+
+
+def _line(value: dict[str, Any]) -> bytes:
+    return json.dumps(value).encode() + b"\n"
+
+
 def _handler(wire: Callable[[], Wire], library: Any, answer: Body) -> Any:
     def handle(request: Any) -> Any:
         w = wire()
@@ -169,6 +201,8 @@ def _handler(wire: Callable[[], Wire], library: Any, answer: Body) -> Any:
             nested = {"message": said, "code": w.say.status}
             body = {"error": said if w.name == "ollama" else nested}
             return library.Response(w.say.status, json=body, headers=w.say.headers)
+        if w.name == "ollama":
+            return library.Response(200, stream=_Pieces(answer(w.say), w.say))
         return library.Response(200, json=answer(w.say))
 
     return library.MockTransport(handle)
