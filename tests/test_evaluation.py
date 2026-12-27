@@ -207,7 +207,7 @@ def test_a_judge_may_gate_only_with_enough_runs_and_enough_agreement() -> None:
 
 async def test_the_sheet_a_person_fills_in_reads_back(tmp_path: Path) -> None:
     ran = await run_scenario("happy-path")
-    path = tmp_path / "sheet.csv"
+    path = tmp_path / "new" / "sheet.csv"
     assert write_sheet(path, [ran.state]) == 1
     assert read_sheet(path) == {}
     gaps = "," * len(CRITERIA)

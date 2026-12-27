@@ -410,5 +410,6 @@ if __name__ == "__main__":
     text = render(outcomes)
     print(text)
     if asked.report:
+        asked.report.parent.mkdir(parents=True, exist_ok=True)
         asked.report.write_text(text + "\n", encoding="utf-8")
     sys.exit(1 if any(o.failures for o in outcomes) else 0)

@@ -229,6 +229,7 @@ def calibrate(
 
 def write_sheet(path: Path, runs: Iterable[AgentState]) -> int:
     """A spreadsheet for a person to grade. It does not show what the judge thought."""
+    path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", newline="", encoding="utf-8") as handle:
         sheet = csv.writer(handle)
         sheet.writerow(["run_id", *CRITERIA, "evidence"])

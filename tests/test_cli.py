@@ -114,7 +114,7 @@ def test_health_canary_shadow_and_eval() -> None:
     foreman("health", "--connector", "fax", code=2)
     assert "FAIL" not in foreman("canary").output
     assert "Ready to act" in foreman("shadow").output
-    report = Path("report.md")
+    report = Path("not/there/yet/report.md")
     foreman("eval", "--scenario", "happy-path", "--report", str(report))
     assert "1 of 1 scenarios" in report.read_text()
 

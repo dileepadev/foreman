@@ -22,6 +22,7 @@ __all__ = [
     "TENANT",
     "documents_folder",
     "for_scenario",
+    "keep",
     "local",
     "named",
     "one_of",
@@ -45,6 +46,12 @@ def stop(message: str) -> typer.Exit:
     """Say what is wrong and end with a failure: ``raise stop("...")``."""
     typer.echo(message, err=True)
     return typer.Exit(1)
+
+
+def keep(path: Path, text: str) -> None:
+    """Write a report, and the folder for it. The work behind it may have taken an hour."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text + "\n", encoding="utf-8")
 
 
 def since(text: str | None) -> datetime | None:

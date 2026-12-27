@@ -12,7 +12,7 @@ from typing import Annotated, Any
 import typer
 
 from foreman.bootstrap import Foreman, build
-from foreman.commands.shared import TENANT, local, named, operator, since, stop, warehouse
+from foreman.commands.shared import TENANT, keep, local, named, operator, since, stop, warehouse
 from foreman.core.config import get_settings
 from foreman.core.errors import ForemanError
 from foreman.eval import drift as drifting
@@ -58,7 +58,7 @@ def eval_(
         text = render_suite(found)
         typer.echo(text)
         if report:
-            report.write_text(text + "\n", encoding="utf-8")
+            keep(report, text)
         if record:
             kept = record_golden(found)
             typer.echo(f"\nRecorded {len(kept)} trajectories. Read the diff before you keep it.")
