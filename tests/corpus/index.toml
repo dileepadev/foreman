@@ -1,0 +1,66 @@
+# A small set of documents that is difficult on purpose. See docs/retrieval.md section 9.
+
+[[document]]
+path = "contracts/CTR-2001.md"
+supplier_id = "SUP-2001"
+contract_ref = "CTR-2001"
+access_roles = ["buyer", "manager"]
+
+[[document]]
+path = "contracts/CTR-2001-A1.md"
+supplier_id = "SUP-2001"
+contract_ref = "CTR-2001"
+access_roles = ["buyer", "manager"]
+
+# The same template from another supplier. Alike, and not a version of the first.
+[[document]]
+path = "contracts/CTR-2002.md"
+supplier_id = "SUP-2002"
+contract_ref = "CTR-2002"
+access_roles = ["buyer", "manager"]
+
+[[document]]
+path = "contracts/CTR-1999.md"
+supplier_id = "SUP-2001"
+contract_ref = "CTR-1999"
+access_roles = ["buyer", "manager"]
+
+[[document]]
+path = "prices/PL-2001-2025.md"
+supplier_id = "SUP-2001"
+access_roles = ["buyer", "manager"]
+
+[[document]]
+path = "prices/PL-2001-2026.md"
+supplier_id = "SUP-2001"
+access_roles = ["buyer", "manager"]
+
+[[document]]
+path = "specs/SPEC-WDG-003-A.md"
+supplier_id = "SUP-2001"
+access_roles = ["buyer", "manager", "clerk", "viewer"]
+
+[[document]]
+path = "specs/SPEC-WDG-003-B.md"
+supplier_id = "SUP-2001"
+access_roles = ["buyer", "manager", "clerk", "viewer"]
+
+[[document]]
+path = "specs/SPEC-WDG-013-A.md"
+supplier_id = "SUP-2001"
+access_roles = ["buyer", "manager", "clerk", "viewer"]
+
+[[document]]
+path = "restricted/MARGIN-2001.md"
+supplier_id = "SUP-2001"
+access_roles = ["manager"]
+
+[[document]]
+path = "mail/MAIL-2001.eml"
+media_type = "message/rfc822"
+supplier_id = "SUP-2001"
+access_roles = ["buyer", "manager"]
+
+[[document]]
+path = "restricted/SITE-RULES.md"
+access_roles = ["buyer", "manager", "clerk", "viewer"]

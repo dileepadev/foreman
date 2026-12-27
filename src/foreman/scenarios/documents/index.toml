@@ -1,0 +1,26 @@
+# Which documents the demo knows, and who may read each one.
+# Access is stated here and never taken from a document's own text.
+
+[[document]]
+path = "CTR-1002.md"
+supplier_id = "SUP-1002"
+contract_ref = "CTR-1002"
+access_roles = ["buyer", "manager", "clerk"]
+
+[[document]]
+path = "CTR-1002-A1.md"
+supplier_id = "SUP-1002"
+contract_ref = "CTR-1002"
+access_roles = ["buyer", "manager", "clerk"]
+
+[[document]]
+path = "CTR-1005.md"
+supplier_id = "SUP-1005"
+contract_ref = "CTR-1005"
+access_roles = ["buyer", "manager", "clerk"]
+
+[[document]]
+path = "NEGOTIATION-1002.md"
+supplier_id = "SUP-1002"
+contract_ref = "CTR-1002"
+access_roles = ["manager"]
