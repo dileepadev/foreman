@@ -1,6 +1,6 @@
 # Retrieval
 
-> Status: specification. Ingestion, hybrid retrieval and grounded generation are Phase 3; graph community summaries land with the Neo4j backend.
+> Status: built. The Postgres backend is tested against a live database. The Neo4j backend is tested against a stand-in for its driver.
 
 Search inside a company has two requirements a demo does not have:
 
@@ -30,7 +30,7 @@ Foreman retrieves when the deterministic path cannot decide. Three cases, and no
 | Case | Query shape | Approach |
 | --- | --- | --- |
 | A tolerance depends on a contract clause | "What price protection applies to contract C-4471?" | Hybrid, filtered to that contract |
-| A variance needs precedent | "How were similar variances handled for this supplier?" | Hybrid over episodic summaries |
+| A variance needs precedent | "How were similar variances handled for this supplier?" | Not a search. Counts from [episodic memory](memory.md#5-episodic-memory) |
 | A change has downstream impact | "If part WDG-003-A is discontinued, what is affected?" | Graph traversal |
 
 **Search is a tool the agent calls when it needs to, not something that runs every time.** A 2% price difference that sits well inside an agreed tolerance needs no contract lookup at all. Paying for one on every run is how a $0.02 run turns into a $0.20 run.
@@ -113,11 +113,10 @@ Foreman's tokeniser **preserves hyphenated alphanumerics as single tokens** whil
 
 ### Where embeddings come from
 
-Embeddings come from the provider layer, not from a separate dependency. There are three sources:
+Embeddings come from the provider layer, not from a separate dependency. There are two sources, and no hosted one. Building an index sends every document in full, and contracts are not something to send to a third party for a job that a local model does:
 
 - **Mock** — a fixed hash-based embedding, so search tests give the same result every time, offline and free.
-- **Local** — an embedding model running in Ollama, for development.
-- **Hosted** — a provider's embedding endpoint, when one is configured.
+- **Local** — an embedding model running in Ollama, named by `FOREMAN_EMBEDDING_MODEL`.
 
 Two consequences worth stating. Embeddings are **cached by content hash** and are permanently valid for a given model, so re-indexing unchanged documents is free. Second, the **name of the embedding model is stored next to every vector**. Vectors made by different models cannot be compared with each other. Storing the model name means changing it forces a full re-index, instead of quietly ruining every similarity score in the index.
 
@@ -126,14 +125,14 @@ Two consequences worth stating. Embeddings are **cached by content hash** and ar
 Reciprocal Rank Fusion, which combines rankings rather than scores:
 
 ```text
-  RRF(d) = Σ  1 / (k + rank_i(d))          k = 60
+  RRF(d) = Σ  weight_i / (k + rank_i(d))          k = 60
 ```
 
 Scores from a cosine metric and a BM25 metric are not comparable, and normalising them requires assumptions about their distributions that do not hold. RRF sidesteps this by using only positions. It has one tunable constant and no calibration step, which is exactly the right complexity for this system.
 
 ### Optional re-ranking
 
-A cross-encoder over the fused top-50 improves precision materially but costs a model call per candidate. Off by default; enabled per query type where the benchmark shows it pays. The point of measuring is to make that switch evidence-based rather than fashionable.
+A cross-encoder over the fused top-50 improves precision materially but costs a model call per candidate. The `Reranker` protocol is where one would go. None is shipped, because hybrid search already meets the targets in §9 on this corpus, so there is no measurement that would justify the cost.
 
 ---
 
@@ -162,7 +161,8 @@ Asking a model not to use what it has already been shown is not access control. 
 
 | Concern | Approach |
 | --- | --- |
-| Filter timing | Pre-filter on the index, always |
+| Filter timing | Pre-filter on the index, always. Word counts and rarities for BM25 are worked out over the permitted documents too, so a hidden one cannot move a ranking |
+| In Postgres | An exact scan of what is permitted, and no approximate index, which would pick its candidates first and filter them after |
 | Tenant isolation | Separate index namespace per tenant, not a metadata field — a filter bug leaks across tenants, a namespace bug does not |
 | Role filtering | `access_roles` intersected with the principal's roles |
 | Row-level scoping | `supplier_id` constrained to what the principal may see |
@@ -179,7 +179,8 @@ Retrieval that produces an unciteable answer has moved the problem, not solved i
 
 | Requirement | Mechanism |
 | --- | --- |
-| Every claim cites a chunk | Prompt requires inline `[source_id]`; output validated for citation presence |
+| Every claim cites a chunk | The answer is a list of statements, each with its citations; one without any is left out |
+| Every figure is in the passage it cites | Code looks for it. A statement with a figure that is not there is left out |
 | No answer without evidence | "The retrieved documents do not answer this" is a valid and expected output |
 | Conflicts surfaced, not resolved | Both versions returned with dates; the rules engine or a human decides |
 | Untrusted content delimited | Retrieved text wrapped in explicit boundary tags; instructions inside it are data |
@@ -189,11 +190,11 @@ Retrieval that produces an unciteable answer has moved the problem, not solved i
 
 The realistic case: a base contract says 3% price tolerance, an amendment dated nine months later says 5%. A generator that picks one and states it confidently is dangerous, because it will be right most of the time and catastrophically wrong occasionally.
 
-Foreman returns both, with dates and the supersession relationship, and lets `rules/` apply the "later amendment wins unless the base contains a non-derogation clause" logic — which is a rule, and belongs in code.
+Foreman returns both, with dates and the supersession relationship, and leaves the choice to whoever asked. Which one applies is a question of law or policy, and not one a generator should settle in passing.
 
 ### Groundedness checking
 
-Every generated answer is checked: each claim must be supported by a cited chunk. Failures are counted as **silent errors** in `obs/metrics.py`, because an ungrounded claim that nobody flagged is precisely the failure mode this whole system is designed to make visible.
+Every generated answer is checked: each claim must be supported by a cited chunk. What is not supported is taken out of the answer and shown separately with the reason, and an answer with nothing left becomes "the documents do not say". The share that held is in the trace.
 
 ---
 
@@ -212,6 +213,7 @@ flowchart LR
     SUP((Supplier)) -->|supplies| PART((Part))
     PART -->|component_of| ASM((Assembly))
     ASM -->|ordered_in| PO((PurchaseOrder))
+    ASM -->|built_in| PRO((ProductionOrder))
     PO -->|scheduled_for| SHP((Shipment))
     SUP -->|governed_by| CON((Contract))
     AMD((Amendment)) -->|amends| CON
@@ -221,8 +223,8 @@ flowchart LR
 
 | Element | Detail |
 | --- | --- |
-| Nodes | Supplier, Part, Assembly, PurchaseOrder, Contract, Amendment, Shipment, Site |
-| Edges | `supplies`, `component_of`, `substitute_for`, `governed_by`, `amends`, `ordered_in`, `scheduled_for` |
+| Nodes | Supplier, Part, Assembly, PurchaseOrder, ProductionOrder, Contract, Amendment, Shipment, Site |
+| Edges | `supplies`, `component_of`, `substitute_for`, `governed_by`, `amends`, `ordered_in`, `built_in`, `scheduled_for`, `delivers_to` |
 | Construction | Entities extracted at ingestion, deterministic edges from connector data, fuzzy edges model-proposed and confidence-scored |
 | Backends | In-memory by default; Cypher against Neo4j when configured |
 
@@ -235,7 +237,7 @@ Edges from structured connector data are trusted. Edges proposed by a model from
 | Local traversal | "What does this part go into?" | 1–2 hop neighbourhood |
 | Path finding | "How is this supplier connected to that delay?" | Shortest path with edge types |
 | Impact analysis | "What breaks if this is discontinued?" | Multi-hop with cycle guards and a depth cap |
-| Community summary | "What characterises this supplier cluster?" | Pre-computed cluster summaries, refreshed on re-index |
+| Community summary | "What characterises this supplier cluster?" | Groups found by label propagation, each described by counting what is in it. No model writes the description |
 
 ### Cost, stated honestly
 
@@ -270,7 +272,7 @@ Retrieval is evaluated separately from generation, because a good answer from ba
 | MRR | ≥ 0.70 | Was it near the top |
 | Exact-identifier recall@5 | 1.00 | The case dense-only fails; no tolerance for misses |
 | Permission leakage | 0 | Any restricted chunk returned is a failing test, not a metric |
-| p95 latency, 10k chunks | < 200ms | Retrieval sits on the critical path |
+| p95 latency, 10k chunks | < 200ms | Retrieval sits on the critical path. Measured: 81ms, after a first search of 1.7s that loads the index. In PostgreSQL about 180ms, for a question whose words are in every chunk |
 
 ### Generation metrics
 
@@ -290,4 +292,6 @@ Retrieval is evaluated separately from generation, because a good answer from ba
 - a contract with a later amendment that changes a tolerance
 - a price list that has been replaced by a newer one
 - documents with different permission settings
-- a document with instruction text hidden inside it, for the injection tests Every metric above is measured against it in CI.
+- a document with instruction text hidden inside it, for the injection tests
+
+`tests/test_retrieval.py` measures the retrieval metrics against it on every run. The generation metrics are properties the generator enforces, tested with a scripted model. How well a real model writes such answers has not been measured.
