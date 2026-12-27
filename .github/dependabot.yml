@@ -26,6 +26,10 @@ updates:
     groups:
       images:
         patterns: ["*"]
+    # Python moves by hand: every dependency has to follow it.
+    ignore:
+      - dependency-name: python
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
   - package-ecosystem: docker-compose
     directory: /
     schedule:
@@ -33,3 +37,7 @@ updates:
     groups:
       services:
         patterns: ["*"]
+    # A new major version of a database does not open the files of the last one.
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
