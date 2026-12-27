@@ -629,7 +629,9 @@ class Steps:
                 else ReviewDiff(confirmation_id=state.confirmation_id)
             )
             fired = [r.rule_id for r in line.rules_fired] if line else []
-            checked = check_text(str(arguments.get("reason", "")), rules_fired=fired)
+            checked = check_text(
+                str(arguments.get("reason", "")), rules_fired=fired, sources=state.citations
+            )
             if checked.flags:
                 self.deps.tracer.event(
                     SpanKind.GUARDRAIL, "output", verdict="flag", flags=list(checked.flags)
@@ -736,7 +738,7 @@ class Steps:
             elif call.name == ESCALATE and line:
                 line.status = LineStatus.ESCALATED
                 line.review_id = content.get("review_id")
-                line.summary = self._reason_of(call, line)
+                line.summary = self._reason_of(state, call, line)
                 line.idempotency_key = result.idempotency_key
                 await self._line_event(state, line)
                 progressed = True
@@ -760,9 +762,10 @@ class Steps:
             await self._decide_again(state)
 
     @staticmethod
-    def _reason_of(call: ToolCall, line: LineState) -> str:
+    def _reason_of(state: AgentState, call: ToolCall, line: LineState) -> str:
         fired = [r.rule_id for r in line.rules_fired]
-        reason = check_text(str(call.arguments.get("reason", "")), rules_fired=fired).text
+        said = str(call.arguments.get("reason", ""))
+        reason = check_text(said, rules_fired=fired, sources=state.citations).text
         return f"{MAY_BE_WRITTEN} {reason}" if line.unanswered else reason
 
     @staticmethod

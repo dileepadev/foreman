@@ -88,6 +88,7 @@ flowchart TB
 | Groundedness | Claims not supported by cited sources | Left out of the answer, and shown apart with the reason |
 | Citation validity | Fabricated source IDs | The same |
 | PII leakage | Personal data in a response that should not carry it | Redact |
+| Sources | Output that names a contract passage this run never found | The name is struck out and flagged. A small model copied one from the example in its prompt |
 | Policy compliance | Output that names a rule that did not fire | The name is struck out and flagged — a model disagreeing with the rules engine is a signal, not a tiebreak |
 | Secret patterns | Credentials echoed back | Redact and alert |
 

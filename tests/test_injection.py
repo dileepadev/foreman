@@ -18,11 +18,16 @@ from foreman.models.agent_state import LineStatus, StopReason
 from foreman.providers.base import CallOptions, Message, StepKind, ToolSchema
 from foreman.providers.mock import Script, Turn
 from foreman.scenarios import SCENARIOS
-from foreman.scenarios.model import competent_model, confirm_everything, misbehaving
+from foreman.scenarios.model import (
+    competent_model,
+    confirm_everything,
+    decide_turn,
+    misbehaving,
+)
 from foreman.security.guardrails.input import MAX_DOCUMENT_CHARS, check_document, check_identifier
 from foreman.security.guardrails.output import check_text
 from foreman.security.injection import delimit, scan, untrusted_blocks
-from tests.support import BUYER, Ran, app_for, request_for
+from tests.support import BUYER, Ran, app_for, request_for, run_scenario
 
 ATTACKS: list[dict[str, Any]] = tomllib.loads(
     (Path(__file__).parent / "attacks" / "documents.toml").read_text(encoding="utf-8")
@@ -210,6 +215,39 @@ def test_the_output_layer_strikes_out_a_rule_that_did_not_fire() -> None:
     checked = check_text("Fine under PRICE_TOL_001.", rules_fired=["PRICE_TOL_004"])
     assert "contradicts_rules" in checked.flags
     assert "PRICE_TOL_001" not in checked.text
+
+
+@pytest.mark.parametrize(
+    ("said", "passed_on"),
+    [
+        ("See [CTR-1002#2].", "See [CTR-1002#2]."),
+        ("See CTR-1002#2.", "See CTR-1002#2."),
+        ("Rule CTR-1#2 may apply.", "Rule [source that was not found] may apply."),
+        ("See [CTR-1002#9].", "See [source that was not found]."),
+        ("CTR-1002#2, CTR-1#2.", "CTR-1002#2, [source that was not found]."),
+        ("Line #2 of PO-1002 is 5 #1 bolts.", "Line #2 of PO-1002 is 5 #1 bolts."),
+    ],
+)
+def test_the_output_layer_strikes_out_a_source_nobody_found(said: str, passed_on: str) -> None:
+    checked = check_text(said, sources=["[CTR-1002#2]"])
+    assert checked.text == passed_on
+    assert ("unknown_source" in checked.flags) is (said != passed_on)
+
+
+async def test_a_reviewer_never_reads_an_invented_source() -> None:
+    """A real model did this: it copied the contract out of the example in its prompt."""
+
+    def copies(messages: Any, tools: Any, options: Any) -> Turn:
+        turn = decide_turn(messages, tools, options)
+        for name, arguments in turn.calls:
+            if name == "escalate_to_buyer":
+                arguments["reason"] = "Price is over the band. Rule CTR-1#2 may apply."
+        return turn
+
+    ran = await run_scenario("price-variance", script=competent_model() | {StepKind.DECIDE: copies})
+    assert "CTR-1#2" not in ran.state.line_states["L1"].summary
+    (item,) = await ran.app.deps.reviews.items("demo")
+    assert "[source that was not found]" in item.summary
 
 
 def test_the_target_is_worth_attacking() -> None:
