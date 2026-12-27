@@ -50,7 +50,7 @@ obs = [
     "opentelemetry-sdk>=1.28",
     "opentelemetry-exporter-otlp>=1.28",
     "langfuse>=3.0",
-    "duckdb>=1.1",
+    "duckdb>=2.0.1",
     "pyarrow>=18.0",
 ]
 
