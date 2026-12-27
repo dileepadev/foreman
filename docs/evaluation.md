@@ -1,6 +1,6 @@
 # Evaluation
 
-> Status: specification. Golden suite, judge, drift and shadow mode are Phase 4; the CI evaluation gate lands with Phase 6 delivery.
+> Status: built, except the 100 runs graded by a person that the judge needs before its scores may block anything (§4). Extraction accuracy with a real model has not been measured (§5).
 
 Testing a deterministic function is a truth table. Testing a probabilistic system is a distribution, a threshold and an argument about what "correct" means. This document is that argument, settled in advance.
 
@@ -66,7 +66,7 @@ These are the tests that find real bugs. Example-based tests confirm what you th
 
 ## 3. Golden traces
 
-A golden trace is a recorded run — inputs, provider script, and the full expected trace — replayed as a set of assertions. Because the mock provider is deterministic, replay is exact.
+A golden scenario is an order, a document, a script for the model and a set of properties that must hold. `foreman eval` runs it and checks them. Beside it lies the recorded trajectory of the last accepted run, in `src/foreman/eval/golden/`. Because the mock provider is deterministic, any difference from it is real.
 
 ### Property assertions, not output matching
 
@@ -79,8 +79,8 @@ Asserting on exact output makes tests break on a reworded log line. Assert on **
 | Argument assertions | Every `confirm_order_line` carries an idempotency key |
 | Rule attribution | The escalation names `PRICE_TOL_003` v3 |
 | Final state | Every line has a terminal state |
-| Resource bounds | ≤ 6 steps, ≤ 8,000 tokens |
-| Stop reason | `COMPLETED`, not `MAX_STEPS` |
+| Resource bounds | At most 20% more tokens or money, and 2 more steps, than the recorded run |
+| Stop reason | The one the scenario expects, not `MAX_STEPS` |
 | Trace completeness | Every decision has a `RULE_EVAL` span |
 
 Forbidden-tool invariants are the highest-value assertion in the suite. "It escalated correctly" is good; "**and it did not write anything**" is the property that matters.
@@ -114,25 +114,25 @@ Scored 1–5 per dimension, with anchored descriptions for each point so the sca
 
 ### Calibration is not optional
 
-**An unchecked judge does not solve the trust problem. It just moves it somewhere else.** Foreman ships a human-labelled calibration set and reports agreement.
+**An unchecked judge does not solve the trust problem. It just moves it somewhere else.** Foreman ships the tools for checking it, and not yet the labels: nobody has graded the 100 runs. **Until then the judge is advisory, everywhere.**
 
 | Step | Detail |
 | --- | --- |
-| Label | 100 runs scored by a human against the same rubric |
-| Measure | Cohen's κ between judge and human, per dimension |
+| Label | `foreman judge sheet` writes a spreadsheet of runs, and a person grades 100 of them against the same rubric |
+| Measure | `foreman judge calibrate` works out Cohen's κ between judge and human, per dimension |
 | Threshold | κ ≥ 0.80 to use the judge as a gate; below that it is advisory only |
-| Report | Agreement published in the evaluation report, per dimension |
+| Report | Agreement and the spread of scores, per dimension |
 | Recalibrate | On any judge-model change |
 
 ### Known judge biases, and the mitigations
 
 | Bias | Mitigation |
 | --- | --- |
-| Position — favours the first option | Randomise order; evaluate both orders |
+| Position — favours the first option | One run at a time, never two side by side |
 | Verbosity — favours longer answers | Anchored rubric; length is not a dimension |
 | Leniency — clusters at 4 | Anchored descriptions per point; report the distribution |
-| Self-preference — favours its own model family | Judge with a different family from the generator where possible |
-| Sycophancy — agrees with framing | Neutral prompt; never reveal which output is the incumbent |
+| Self-preference — favours its own model family | Judge with a different family from the generator where possible. That is a choice of settings, not enforced |
+| Sycophancy — agrees with framing | Neutral prompt; the judge sees the same evidence as the person |
 
 The judge scores **outputs**, never **decisions**. Whether to escalate is a rule, and the rule is asserted. Asking a model to grade a subtraction is how probabilistic error gets reintroduced into the deterministic core.
 
@@ -142,24 +142,26 @@ The judge scores **outputs**, never **decisions**. Whether to escalate is a rule
 
 Evaluating end to end only tells you the system got worse, not where. Each component has its own suite.
 
-| Component | Metrics | Target |
-| --- | --- | --- |
-| Extraction | Field accuracy, hallucination rate, confidence calibration | ≥ 0.95 accuracy; hallucination 0 |
-| Retrieval | Recall@10, MRR, exact-identifier recall | ≥ 0.90 / ≥ 0.70 / 1.00 |
-| Generation | Groundedness, citation validity | ≥ 0.95 / 1.00 |
-| Routing | Correct-tier rate, cost saving | ≥ 0.90; ≥ 60% saving |
-| Rules | Exhaustive, unambiguous | Property tests, exact |
-| Guardrails | True/false positive rate on the corpus | 0 false negatives on writes |
+| Component | Metrics | Target | State |
+| --- | --- | --- | --- |
+| Extraction | Field accuracy, hallucination rate, confidence calibration | ≥ 0.95 accuracy; hallucination 0 | **Not measured with a real model.** A value the document does not contain is caught by a check in code, which is tested |
+| Retrieval | Recall@10, MRR, exact-identifier recall | ≥ 0.90 / ≥ 0.70 / 1.00 | Met, and asserted in `tests/test_retrieval.py` |
+| Generation | Groundedness, citation validity | ≥ 0.95 / 1.00 | An answer whose citation does not hold is refused in code, so the second is 1.00 by construction |
+| Routing | Correct-tier rate, cost saving | ≥ 0.90; ≥ 60% saving | **Saving missed: 38%** ([models.md](models.md) §4) |
+| Rules | Exhaustive, unambiguous | Property tests, exact | Met |
+| Guardrails | False negatives on writes | 0 | Met on the attack corpus, with a model that obeys every attack |
 
 ### Confidence calibration
 
-An extraction reporting 0.9 confidence should be right about 90% of the time. Plotting predicted confidence against observed accuracy shows whether the number means anything. **An overconfident extractor is worse than an unconfident one**, because the confidence gate is what routes low-confidence lines to a human — a miscalibrated gate silently stops working.
+An extraction reporting 0.9 confidence should be right about 90% of the time. Plotting predicted confidence against observed accuracy shows whether the number means anything. That needs real documents with known answers, which this repository does not have, so it is not done. **An overconfident extractor is worse than an unconfident one**, because the confidence gate is what routes low-confidence lines to a human — a miscalibrated gate silently stops working.
 
 ---
 
 ## 6. Shadow mode
 
-Run against real inputs with **all write tools suppressed**, recording what the system would have done and diffing against what a human actually did.
+`foreman shadow` runs past documents again with **every write suppressed**, recording what the system would have done and diffing against what a human actually did.
+
+The write is stopped in the connector and not in the tool, so everything up to it is the code that would run for real ([ADR-021](decisions.md#adr-021--shadow-mode-stops-writes-in-the-connector)). The history that ships with the repository is invented, like the rest of the demo's world.
 
 ```mermaid
 flowchart LR
@@ -180,7 +182,7 @@ flowchart LR
 
 The fourth row is the whole reason shadow mode exists. It is the only way to measure silent-error rate before any damage is possible, and **zero instances is the deployment gate.**
 
-Shadow mode is also the honest pre-deployment evidence for a stakeholder. "It agreed with your team on 94% of last month's confirmations and never confirmed something they escalated" is a claim someone can act on. A benchmark score is not.
+Shadow mode is also the honest pre-deployment evidence for a stakeholder. "It agreed with your team on 94% of last month's confirmations and never confirmed something they escalated" (an example, not a result) is a claim someone can act on. A benchmark score is not.
 
 ---
 
@@ -192,13 +194,14 @@ Systems degrade without any code changing. Suppliers change document formats, a 
 | --- | --- | --- |
 | Input distribution | Document types, order values, supplier mix | Population Stability Index (PSI) against the baseline |
 | Output distribution | Escalation rate, rule-firing mix | Rate-of-change monitoring |
-| Performance | Extraction accuracy on a stable holdout | Weekly holdout run |
 | Cost | Cost per run rising with no config change | Warehouse trend |
 | Model | Provider changes the model behind an alias | Canary prompts with known-stable answers |
 
+`foreman drift` compares two periods and says which of these moved. `foreman canary` asks the fixed questions.
+
 **Alert on how fast something changes, not on the number itself.** An escalation rate of 12% may be perfectly normal. An escalation rate that moved from 8% to 12% in two days is worth investigating, whether or not 12% is acceptable.
 
-The canary is the one people skip. It is a fixed prompt with a known answer, run once a day. When a provider quietly swaps the model behind an alias, this is what catches it. The difference is finding out that morning instead of a week later.
+The canary is the one people skip. It is a handful of fixed prompts with known answers, meant to run once a day. When a provider quietly swaps the model behind an alias, this is what catches it. The difference is finding out that morning instead of a week later.
 
 ---
 
@@ -207,11 +210,10 @@ The canary is the one people skip. It is a fixed prompt with a known answer, run
 | Source | Latency | What it gives |
 | --- | --- | --- |
 | Human review decisions | Immediate | Ground truth on every escalation |
-| Reviewer feedback on the diff quality | Immediate | Whether escalations are usable |
-| Downstream reconciliation | Weeks | The real silent-error rate |
+| Downstream reconciliation | Weeks | The real silent-error rate. There is a label for it, and nothing here produces one: no ledger is connected |
 | Sampled audit of auto-resolved runs | Sampled | Silent errors nobody reported |
 
-The sampled audit is the only mechanism that finds silent errors nobody complained about — which is most of them, since the defining property of a silent error is that nobody noticed. A fixed percentage of auto-resolved runs is queued for human review with the agent's reasoning hidden, and disagreements go straight into the golden suite.
+The sampled audit is the only mechanism that finds silent errors nobody complained about — which is most of them, since the defining property of a silent error is that nobody noticed. A fixed percentage of auto-resolved runs is queued for human review with the agent's reasoning hidden, and a disagreement is a silent error in the KPIs. Turning it into a golden scenario is work for a person.
 
 ---
 
@@ -231,15 +233,15 @@ Evaluation that does not block a merge is a dashboard nobody opens.
 | Security corpus | 0 unauthorised writes | Yes |
 | Cost per run | ≤ baseline + 20% | Yes |
 | Steps per run p95 | ≤ baseline + 2 | Yes |
-| Judge scores | ≥ baseline − 0.3 | Warn |
-| Component metrics | ≥ targets | Warn |
+| Load with faults | 0 duplicate writes, no lost run | Yes |
+| Judge scores | Not run in CI, until a person has graded the calibration set | No |
 
 Cost is a blocking gate on purpose. A prompt change that improves quality by 2% and triples cost is a regression, and without a gate it merges unnoticed and is discovered on a bill.
 
 ### Determinism
 
-The full gate runs against the **mock provider**, so it is free, fast and deterministic. A nightly job runs the same suite against the local model, and a manual workflow runs it against a frontier model when a routing or provider change needs evidence. CI never depends on a paid API — a test suite that costs money per run is a test suite people learn to skip.
+The full gate runs against the **mock provider**, so it is free, fast and deterministic. A nightly job runs three of the scenarios against a local model, and a manual workflow runs them against a hosted one, with a ceiling of one dollar, when a routing or provider change needs evidence. CI never depends on a paid API — a test suite that costs money per run is a test suite people learn to skip.
 
 ### The report
 
-Every run publishes a markdown report to the PR: pass rates, cost delta, latency delta, judge scores with calibration, and a diff of the trace for any scenario whose trajectory changed. **Reviewing a trajectory diff is how you catch an agent that got the right answer for a newly wrong reason** — which the pass/fail line cannot show you.
+Every run puts a markdown report on the job's summary page and keeps it as an artifact: pass rates, token and step growth, the pattern and cost benchmarks, and a diff of the trace for any scenario whose trajectory changed. **Reviewing a trajectory diff is how you catch an agent that got the right answer for a newly wrong reason** — which the pass/fail line cannot show you.
