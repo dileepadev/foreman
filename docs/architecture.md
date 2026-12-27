@@ -1,6 +1,6 @@
 # Architecture
 
-> Status: specification. Modules are marked with the phase in which they first exist. See [FOREMAN_SPEC.md](FOREMAN_SPEC.md) §10 for phase definitions.
+> Status: built. Everything described here exists in `src/foreman/`.
 
 This document explains how Foreman is put together and, more importantly, where the seams are. The layer diagram is in [FOREMAN_SPEC.md](FOREMAN_SPEC.md) §4; this document explains why each boundary is where it is.
 
@@ -47,7 +47,7 @@ Here is the test for which side something belongs on. **Given the same inputs an
 
 ## 2. Layers
 
-Six layers, each depending only on layers below it. The dependency direction is enforced by an import-linting rule in CI.
+Six layers, each depending only on layers below it. The dependency direction is enforced by an import-linting rule in CI, and the exact order of all the packages is in `pyproject.toml` under `[tool.importlinter]`.
 
 ### 2.1 Service layer — `api/`
 
@@ -63,7 +63,7 @@ This layer composes the deterministic core and the model layer. It is the only l
 
 ### 2.3 Deterministic core — `rules/`, `models/`, `mapping/`, `utils/`
 
-Pure functions and validated data. No I/O, no network, no clock reads that are not injected, no model calls. Fully testable without fixtures beyond data.
+`rules/` and `models/` are pure functions and validated data: no I/O, no network, no clock reads that are not injected, no model calls. `mapping/` proposes in the same way, and keeps the answers people gave in SQLite. `utils/` holds the primitives that touch the outside: a retry sleeps, and a dedupe store writes to SQLite.
 
 This layer depends on nothing above it, which is what makes property-based testing worthwhile here. `hypothesis` can generate thousands of purchase orders and check that the matching function handles every one of them without throwing.
 
@@ -89,7 +89,7 @@ Five rules that CI enforces, because an architecture that relies on discipline a
 
 | # | Invariant | Enforced by |
 | --- | --- | --- |
-| 1 | No module imports both `rules/` and `providers/` except `runtime/` | Import-linter contract |
+| 1 | No module imports both `rules/` and `providers/` except `runtime/` | Import-linter contract, and `tests/test_architecture.py` for every file |
 | 2 | Every model output crosses a Pydantic boundary before reaching a rule, a tool argument or a write | Type checking + `providers/structured.py` returning typed models only |
 | 3 | Every write tool is authorised by `security/rbac.py` at dispatch | Tool registry refuses to register a `mutates=True` tool without a declared required scope |
 | 4 | `rules/` and `models/` import nothing from `agent/`, `api/`, `connectors/` or `providers/` | Import-linter contract |
@@ -134,7 +134,7 @@ Steps ④, ⑥, ⑦, ⑨ and ⑫ involve no inference at all. Steps ⑤ and ⑪ 
 
 ### Where humans enter
 
-At ⑩ only. A run that escalates persists its full state, emits a review item and stops. When a reviewer approves, the run resumes from the checkpoint with the decision injected as an observation — it does not restart, and it does not re-extract. On the graph runtime this is `interrupt()` and `Command(resume=...)`; on the native runtime it is a serialised `AgentState` reloaded from the run store.
+At ⑩ only. A run that escalates persists its full state, emits a review item and stops. When a reviewer decides, the run resumes from the checkpoint and carries the decision out — it does not restart, it does not re-extract, and it does not ask the model again. On the graph runtime this is `interrupt()` and `Command(resume=...)`; on the native runtime it is a serialised `AgentState` reloaded from the run store.
 
 ---
 
@@ -176,7 +176,7 @@ Four categories of state, with different durability requirements. Conflating the
 | --- | --- | --- | --- |
 | Conversation / context window | Assembled per step, never stored raw | None — rebuildable | One step |
 | Working state | `AgentState`, checkpointed | Must survive restart | One run, or until review completes |
-| Run history | Run store (SQLite → Postgres) | Durable | Retention window |
+| Run history | Run store (SQLite) | Durable | Retention window |
 | Knowledge | Vector index, graph, warehouse | Durable, rebuildable from source | Until source deleted |
 
 The rule has two halves: **anything that cannot be rebuilt must be saved. Anything that can be rebuilt should not be.**
@@ -193,7 +193,9 @@ Failures are classified before they are handled. The taxonomy in `core/errors.py
 
 | Class | Examples | Handling |
 | --- | --- | --- |
-| `TransientError` | 429, 502, connection reset, provider timeout | Retry with backoff and jitter, honour `Retry-After`, circuit-break after a threshold |
+| `TransientError` | 502, connection reset, provider timeout | Retry with backoff and jitter, honour `Retry-After`, circuit-break after a threshold |
+| `RateLimited` | 429 | A `TransientError` that says the system is busy and not broken. Waited out, and never counted against a connector's circuit breaker |
+| `OutcomeUnknown` | A write was sent and no answer came back | The system is asked what it holds. If it cannot say, a person is told that the line may already be written |
 | `PermanentError` | 400, 404, schema mismatch, missing contract reference | Fail fast, no retry, escalate with context |
 | `ToolError` | Invalid arguments, precondition unmet | Returned to the model with a `suggestion` so it can self-correct — bounded by the step ceiling |
 | `PolicyViolation` | Write over ceiling, missing scope, injection detected | Hard stop, audit entry, never retried, never surfaced to the model as a correctable error |
@@ -207,12 +209,11 @@ Each optional dependency has a defined fallback, and the fallback is tested.
 
 | Unavailable | Falls back to | Visible effect |
 | --- | --- | --- |
-| Frontier provider | Local SLM via router | Lower extraction confidence → more escalations |
-| Ollama | Mock provider (dev) or hard fail (prod profile) | Explicit, never silent |
+| Frontier provider | The next one in the tier's chain | A `ROUTING` span that says who was passed over and why |
+| Every model | Nothing. The lines go to a person | The run says so. The scripted model is never a substitute for a real one |
 | Neo4j | In-memory graph | Slower multi-hop, same answers on the sample corpus |
 | pgvector | In-memory numpy index | Bounded corpus size |
-| Langfuse | Append-only JSONL trace | No dashboard, full local trace |
-| Run store (Postgres) | SQLite | Single-node only |
+| Langfuse | Append-only JSONL trace, which is always written | No dashboard, full local trace |
 
 **A dropped trace is never acceptable.** Observability degrading silently is how silent errors become invisible, which is the one failure mode this project is built to prevent.
 
@@ -225,12 +226,13 @@ The interfaces intended to be implemented against, listed so that a reader can s
 | Protocol | Purpose | Implementations |
 | --- | --- | --- |
 | `Runtime` | An agent execution engine | `native`, `langgraph` |
+| `Pattern` | How an agent decides its next step | `react`, `plan_execute`, `reflect`, `route` |
 | `LLMProvider` | Inference | `mock`, `local`, `openai_compat`, `anthropic`, `google` |
 | `Connector` | An external system | `erp`, `crm`, `portal`, `logistics` |
-| `AuthStrategy` | Connector authentication | `api_key`, `oauth`, `service_account` |
-| `VectorIndex` | Dense retrieval | `numpy`, `pgvector` |
+| `AuthStrategy` | Connector authentication | `api_key`, `oauth`, `service_account`, `refresh` |
+| `SearchIndex` | Both halves of search | `LocalIndex`, `PgVectorIndex` |
 | `GraphStore` | Entity graph | `memory`, `neo4j` |
-| `TraceSink` | Span export | `jsonl`, `otel`, `langfuse` |
-| `Guardrail` | Input/output/action check | Several, composed in order |
+| `TraceSink` | Span export | `jsonl`, `memory`, `langfuse` over OpenTelemetry |
+| `ActionGuardrail` | A check between a decision and its execution | Several, composed in order |
 
 Adding a fifth connector should require implementing `Connector` and `AuthStrategy`, registering field ownership in the resolver, and nothing else. If it requires touching `runtime/`, the abstraction is wrong.

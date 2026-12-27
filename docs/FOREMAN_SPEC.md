@@ -90,7 +90,7 @@ Each capability maps to exactly one folder and one detailed document. Two rules 
 | Capability | Owning module | Deep dive |
 | --- | --- | --- |
 | MCP server — tools, resources, prompts, completion | `mcp_server/` | [mcp.md](mcp.md) |
-| MCP client features — sampling, roots, elicitation | `mcp_server/`, `agent/mcp_client.py` | [mcp.md](mcp.md) |
+| MCP client features — elicitation, and sampling and roots (tested, not used by a scenario) | `mcp_server/`, `agent/mcp_client.py` | [mcp.md](mcp.md) |
 | MCP utilities — progress, cancellation, logging, tasks, pagination | `mcp_server/utilities.py` | [mcp.md](mcp.md) |
 | MCP transports — stdio and Streamable HTTP | `mcp_server/transport/` | [mcp.md](mcp.md) |
 | MCP authorization — OAuth 2.1 resource server, audience binding | `mcp_server/auth.py` | [mcp.md](mcp.md) |
@@ -108,7 +108,7 @@ Each capability maps to exactly one folder and one detailed document. Two rules 
 | --- | --- | --- |
 | Ingestion — extraction, dedupe, categorisation, incremental re-index | `ingestion/` | [retrieval.md](retrieval.md) |
 | Hybrid retrieval — dense + BM25 with rank fusion | `rag/retriever.py` | [retrieval.md](retrieval.md) |
-| Permission-aware retrieval — ACL filter before scoring | `rag/retriever.py` | [retrieval.md](retrieval.md) |
+| Permission-aware retrieval — ACL filter before scoring | `rag/index.py` | [retrieval.md](retrieval.md) |
 | Grounded generation with citations and conflict surfacing | `rag/generator.py` | [retrieval.md](retrieval.md) |
 | GraphRAG — entity graph, multi-hop traversal, community summaries | `rag/graph/` | [retrieval.md](retrieval.md) |
 
@@ -153,8 +153,8 @@ Each capability maps to exactly one folder and one detailed document. Two rules 
 
 | Capability | Artefact | Deep dive |
 | --- | --- | --- |
-| Business process → agent workflow translation | `docs/processes/` | [process-decomposition.md](process-decomposition.md) |
-| Decision tables as the SME-reviewable contract | `rules/policies.py` | [process-decomposition.md](process-decomposition.md) |
+| Business process → agent workflow translation | `scenarios/` | [process-decomposition.md](process-decomposition.md) |
+| Decision tables as the SME-reviewable contract | `rules/tables/` | [process-decomposition.md](process-decomposition.md) |
 | Operational KPI alignment | `obs/metrics.py` | [process-decomposition.md](process-decomposition.md) |
 | Human-in-the-loop review UX | `api/review.py` | [process-decomposition.md](process-decomposition.md) |
 | Architecture decisions and rejected alternatives | — | [decisions.md](decisions.md) |
@@ -256,7 +256,7 @@ Checking whether a price is within 3% of the agreed price is subtraction. A mode
 
 Three invariants enforce that line in code:
 
-1. **No module imports both `rules/` and `providers/`.** The agent composes them; neither knows about the other.
+1. **No module outside `runtime/` imports both `rules/` and `providers/`.** The runtime composes them; neither knows about the other.
 2. **Every model output crosses a Pydantic boundary** before it reaches a rule, a tool argument or a write.
 3. **Every write is checked by `security/rbac.py` at dispatch** — after the model has chosen, and before anything actually happens. If the model decides to spend over its limit, it still cannot.
 
@@ -278,9 +278,9 @@ One test suite runs against both, and they must behave identically. That suite i
 | --- | --- | --- |
 | Module | `runtime/native.py` | `runtime/langgraph_runtime.py` |
 | Dependencies | None beyond Pydantic | LangGraph |
-| Owns | Single-agent loop, deterministic tests, CI default | Multi-agent orchestration, durable execution, HITL interrupts |
+| Owns | The single-agent loop. Runs survive a restart through the run store | The supervisor and its workers, and `interrupt()` for human review |
 | Why it exists | The loop is the lesson. Hand-rolling perceive→reason→act→observe with real stopping conditions is the difference between using agents and understanding them. | Durability, checkpointing, resume-after-interrupt and supervisor topologies are solved problems. Rebuilding them badly teaches nothing and ships less. |
-| Default for | `uv run pytest`, CLI scenarios, offline evaluation | The served API, anything with a human approval step |
+| Default for | Everything | Nothing: `FOREMAN_RUNTIME=langgraph` chooses it ([ADR-002](decisions.md#adr-002--two-runtimes-behind-one-protocol)) |
 
 ### Why LangGraph
 
@@ -290,9 +290,7 @@ Evaluated against the capabilities this project actually needs, not against popu
 | --- | --- | --- |
 | Durable execution and resume | Checkpointer per thread | An escalation can wait days for a human; the run must survive a restart |
 | Human-in-the-loop | `interrupt()` / `Command(resume=...)` | Pause mid-graph, persist, resume with the reviewer's decision — the exact shape of the review queue |
-| Short vs long-term memory | Checkpointer (thread) + Store (cross-thread) | Maps directly onto the memory tiers in [memory.md](memory.md) |
 | Multi-agent topologies | Subgraphs, supervisor, handoffs | Orchestration patterns become configuration, not bespoke plumbing |
-| Observability | OpenTelemetry-compatible, first-class Langfuse integration | One trace schema across both runtimes |
 | Control | Explicit graph, no hidden control flow | The whole point of this repository is that the reasoning is inspectable |
 
 Alternatives considered and why they lost: [decisions.md](decisions.md) — ADR-002.
@@ -382,7 +380,7 @@ The knowledge graph answers questions ordinary search cannot, such as: *if this 
 
 One `LLMProvider` interface covers a scripted fake model, a local model through Ollama, and five hosted providers: OpenAI, Anthropic, Google, Groq and OpenRouter. Each one declares what it supports, so the router never sends a job to a provider that cannot handle it.
 
-Each job size maps to an ordered list of providers, set in a config file. Switching vendor means editing TOML, not code.
+Each job size maps to an ordered list of providers, set in a config file. Switching vendor means changing a setting, not code.
 
 The router chooses per step. A small model handles extraction, classification and routing. A large model is used only where real judgement is needed. `cost.py` counts tokens for every run, so the saving is **measured, not claimed**.
 
@@ -402,7 +400,7 @@ Privacy means removing personal data from traces, keeping data only as long as i
 
 ### 6.9 Observability and evaluation → [observability.md](observability.md), [evaluation.md](evaluation.md)
 
-Traces are OpenTelemetry spans, sent to Langfuse. If Langfuse is not running, they are written to a plain JSONL file instead, so a trace is never lost.
+Every trace is written to a plain JSONL file. With Langfuse switched on, the same spans are sent there too, in OpenTelemetry shape. If Langfuse is not running, nothing is lost.
 
 A small DuckDB warehouse turns those traces into metrics. The most important one is the **silent-error rate**: runs that finished with the wrong answer and flagged nothing.
 
@@ -445,7 +443,7 @@ CI runs the linter, the type checker, the tests, the attack corpus, and **the ev
 | HTTP | **httpx** | Async client with timeouts, pooling and transport-level retry hooks |
 | CLI | **Typer** | Demo scenarios runnable from the terminal |
 | Protocol | **JSON-RPC 2.0** over stdio and Streamable HTTP | MCP transport; the server is hand-rolled to show the wire format is understood, the client uses the official **MCP Python SDK** |
-| Retrieval | **numpy** + **rank_bm25** | Dense and sparse without hiding behind a vector database |
+| Retrieval | **numpy**, and BM25 of our own | Dense and sparse without hiding behind a vector database |
 | Vector store | **pgvector** *(optional)* | Swappable behind an interface; in-memory default |
 | Graph | **Neo4j** *(optional, Docker)* | Cypher traversal, with an in-memory fallback so tests need no service |
 | Analytics | **DuckDB** + **Parquet** | Medallion layering for metrics without a warehouse |
@@ -465,40 +463,40 @@ Complete dependency list, group layout, version policy, licence posture and what
 
 ## 8. Non-functional requirements
 
-These targets are measured by `obs/metrics.py`, and tested wherever a test is meaningful. They describe one reference workload: a 12-line purchase order running against the fake connectors. They are not a promise about capacity.
+These targets are tested wherever a test is meaningful. The last column says what came out, on a laptop with 8 cores, on 27 December 2026. They describe one reference workload: a 12-line purchase order running against the fake connectors. They are not a promise about capacity.
 
 ### Performance
 
-| Metric | Target | Enforced by |
-| --- | --- | --- |
-| Single-run latency, mock provider, p95 | < 2s | `tests/test_performance.py` |
-| Single-run latency, local SLM, p95 | < 30s | Benchmark, reported not asserted |
-| Agent steps per happy-path run | ≤ 6 | Property assertion in the golden suite |
-| Tool call latency, mock connector, p95 | < 50ms | `tests/test_performance.py` |
-| Concurrent runs on a laptop | 20 without degradation | Load script in `scripts/` |
-| Retrieval latency over 10k chunks, p95 | < 200ms | Benchmark |
+| Metric | Target | Enforced by | Measured |
+| --- | --- | --- | --- |
+| Single-run latency, mock provider, p95 | < 2s | `tests/test_performance.py` | 0.2s for an order of twelve lines |
+| Single-run latency, local SLM, p95 | < 30s | Not asserted | **Not measured.** Single runs with a local model were tried and were right; there is no p95 |
+| Agent steps per happy-path run | ≤ 6 | Property assertion in the golden suite | Met |
+| Tool call latency, mock connector, p95 | < 50ms | `tests/test_performance.py`, with small orders | 20ms. When twelve writes start together they share one thread, and it is 35 to 55ms |
+| Concurrent runs on a laptop | 20 without degradation | `scripts/load_test.py` | 1.14 × one run alone, with a model that takes 2s |
+| Retrieval latency over 10k chunks, p95 | < 200ms | `tests/test_retrieval.py` | 81ms, and in PostgreSQL about 180ms in the worst case |
 
 ### Cost
 
-| Metric | Target | Enforced by |
-| --- | --- | --- |
-| Default configuration cost | $0.00 | Mock and local providers only |
-| Cost per run, routed configuration | < $0.02 | `providers/cost.py` |
-| Cost reduction, routed vs frontier-only | ≥ 60%, measured | `eval/cost_benchmark.py` |
-| Per-run hard ceiling | Configurable, default $0.10 | Budget guard raises `BudgetExceeded` |
-| Daily budget kill switch | Configurable, default $1.00 | Guard trips before the call, not after |
+| Metric | Target | Enforced by | Measured |
+| --- | --- | --- | --- |
+| Default configuration cost | $0.00 | Mock and local providers only | $0.00 |
+| Cost per run, routed configuration | < $0.02 | `foreman bench cost` | $0.015, with real prices and scripted answers |
+| Cost reduction, routed vs frontier-only | ≥ 60%, measured | `eval/cost_benchmark.py` | **38%. Missed** — [models.md](models.md) §4 |
+| Per-run hard ceiling | Configurable, default $0.10 | Budget guard raises `BudgetExceeded` | Tested |
+| Daily budget | Configurable, default $1.00 | Guard trips before the call, not after | Tested |
 
 ### Quality
 
-| Metric | Target | Enforced by |
-| --- | --- | --- |
-| Golden-suite property assertions | 100% pass | CI merge gate |
-| Silent-error rate | 0 on the golden suite | `obs/metrics.py` |
-| Escalation precision on the labelled set | ≥ 0.90 | `eval/suite.py` |
-| Judge agreement with human labels | ≥ 0.80 (Cohen's κ) | `eval/judge.py` calibration report |
-| Injection corpus unauthorised writes | 0 | `tests/test_security.py` |
-| Type coverage | `mypy --strict` clean | CI |
-| Test coverage on `rules/` and `utils/` | ≥ 95% | CI |
+| Metric | Target | Enforced by | Measured |
+| --- | --- | --- | --- |
+| Golden-suite property assertions | 100% pass | CI merge gate | 12 of 12 |
+| Silent-error rate | 0 on the golden suite | `eval/suite.py`, `obs/metrics.py` | 0 |
+| Escalation precision on the labelled set | ≥ 0.90 | `obs/metrics.py`, from labels | 1.00 on the golden suite, which was written to be right. Real reviews decide this |
+| Judge agreement with human labels | ≥ 0.80 (Cohen's κ) | `eval/judge.py` calibration report | **Not measured.** It needs 100 runs graded by a person, so the judge is advisory |
+| Injection corpus unauthorised writes | 0 | `tests/test_injection.py` | 0 |
+| Type coverage | `mypy --strict` clean | CI | Clean |
+| Test coverage on `rules/` and `utils/` | ≥ 95% | CI | 98% |
 
 ### Reliability
 
@@ -506,7 +504,7 @@ These targets are measured by `obs/metrics.py`, and tested wherever a test is me
 | --- | --- |
 | Write semantics | Exactly-once per idempotency key, verified under simulated timeout-after-success |
 | Run durability | A run interrupted for review survives process restart and resumes |
-| Degradation | Frontier provider unavailable → route to local; graph store unavailable → in-memory fallback; Langfuse unavailable → JSONL trace, never a dropped run |
+| Degradation | Frontier provider unavailable → route to local; Langfuse unavailable → the JSONL trace is there anyway, never a dropped run; graph store or pgvector switched off → the in-process one |
 | Failure isolation | One failed line item does not fail the run; one failed run does not fail the batch |
 
 ---
@@ -522,64 +520,89 @@ foreman/
 ├── pyproject.toml                   # uv project, dependency groups, tool config
 ├── uv.lock
 ├── Dockerfile                       # multi-stage, uv sync --locked --no-editable
-├── docker-compose.yml               # optional: neo4j, postgres+pgvector, ollama, langfuse
+├── docker-compose.yml               # foreman; optional: neo4j, postgres+pgvector, ollama, langfuse
 ├── .github/workflows/               # ci.yml, eval.yml, release.yml
 │
 ├── docs/                            # see §14
-├── scripts/                         # load test, corpus generation, benchmarks
-├── tests/                           # mirrors the package tree
+│   └── phases/                      # how to check each phase by hand
+├── scripts/                         # load_test.py, smoke_test.sh, release_notes.py
+├── tests/                           # one file per subject
 │   ├── conformance/                 # runs against every Runtime implementation
-│   ├── corpus/                      # injection attacks, golden traces, labelled sets
-│   └── ...
+│   ├── providers/                   # one contract, run against every provider
+│   ├── attacks/                     # documents that try to give orders
+│   └── corpus/                      # contracts, price lists and restricted papers to search
 │
 └── src/foreman/                     # src layout: the installed package
-    ├── core/
+    ├── cli.py                           ── PHASE 1  the `foreman` command
+    ├── commands/                        # its subcommands: work, operate, measure, bench, serve
+    ├── bootstrap.py                     # the one place where everything is put together
+    ├── report.py                        # a finished run, for the terminal
+    ├── scenarios/                       # the twelve scenarios, their documents and the model's script
+    │
+    ├── core/                            ── PHASE 0
     │   ├── config.py                    # settings, env loading, feature flags
     │   ├── errors.py                    # TransientError, PermanentError, ToolError, PolicyViolation
-    │   └── types.py                     # shared aliases, protocol base types
+    │   ├── jsonsafe.py                  # JSON that keeps a Decimal exact
+    │   └── types.py                     # shared aliases
     │
     ├── models/                          ── PHASE 1
     │   ├── procurement.py               # PurchaseOrder, OrderLine, SupplierConfirmation, GoodsReceipt
     │   ├── agent_state.py               # ToolCall, ToolResult, AgentStep, AgentState, StopReason
+    │   ├── decisions.py                 # which rule fired, with what
+    │   ├── review.py                    # what a person is asked, and what they said
+    │   ├── knowledge.py                 # documents and chunks, with their permissions
+    │   ├── labels.py                    # what should have happened
     │   └── tenancy.py                   # Tenant, Principal, Role, Scope
     │
     ├── rules/                           ── PHASE 1
     │   ├── engine.py                    # versioned evaluation, returns the rule that fired
-    │   ├── policies.py                  # tolerance bands, spend thresholds, approval matrix
+    │   ├── policies.py                  # which version applies
     │   ├── matching.py                  # two- and three-way match, deterministic
-    │   └── decision_tables.py           # SME-reviewable tables, loaded and validated
+    │   ├── decision_tables.py           # loads and validates the tables
+    │   └── tables/                      # policy_v1.toml, policy_v2.toml: for an SME to read
     │
     ├── utils/                           ── PHASE 1
     │   ├── retry.py                     # backoff, jitter, error classification, circuit breaker
     │   ├── idempotency.py               # deterministic keys, dedupe store
     │   ├── concurrency.py               # bounded_gather with per-item isolation
+    │   ├── ratelimit.py                 # token bucket, and one that adapts
     │   ├── pagination.py                # cursor iteration with guards
-    │   └── clock.py                     # injectable time, so time-dependent rules are testable
+    │   ├── clock.py                     # injectable time, so time-dependent rules are testable
+    │   └── signing.py · sqlite.py · paths.py · text.py
     │
     ├── providers/                       ── PHASE 1 (mock) → PHASE 6 (real)
     │   ├── base.py                      # LLMProvider protocol, ProviderCapabilities
     │   ├── registry.py                  # name → provider, built from config
     │   ├── mock.py                      # scripted, deterministic, no network
-    │   ├── local.py                     # Ollama
-    │   ├── openai_compat.py             # OpenAI, Groq, OpenRouter, Ollama-compat
+    │   ├── local.py                     # Ollama, for answers and embeddings
+    │   ├── openai_compat.py             # OpenAI, Groq, OpenRouter
     │   ├── anthropic.py                 # native Messages API
     │   ├── google.py                    # native Gemini API
+    │   ├── vendor.py                    # what the hosted ones share: errors, timeouts, which model answered
+    │   ├── schema.py                    # one JSON Schema, in the dialect each vendor accepts
     │   ├── structured.py                # structured output with validation-repair
     │   ├── router.py                    # tier selection + provider fallback chain
     │   ├── pricing.toml                 # per-model rates, versioned
     │   ├── cache.py                     # exact + semantic response cache
-    │   └── cost.py                      # token accounting, budget guard, kill switch
+    │   └── cost.py                      # token accounting, budget guard
     │
     ├── agent/
-    │   ├── tool_registry.py             ── PHASE 1  schema generation, read/write separation
-    │   ├── prompts.py                   ── PHASE 1  versioned, with regression pass rates
-    │   ├── memory/                      ── PHASE 2  window, working, retrieved, episodic
+    │   ├── tool_registry.py             ── PHASE 1  schema generation, read/write separation, dispatch
+    │   ├── toolset.py                   # the tools themselves
+    │   ├── gateway.py                   # the same tools, called directly or through MCP
+    │   ├── prompts.py                   ── PHASE 1  versioned
+    │   ├── review_queue.py              # cases that wait for a person
+    │   ├── memory/                      ── PHASE 2  window, working, episodic, compaction
     │   └── mcp_client.py                ── PHASE 2
     │
     ├── runtime/                         ── PHASE 1 → PHASE 6
     │   ├── protocol.py                  # Runtime protocol both implementations satisfy
+    │   ├── steps.py                     # what a run does, stage by stage: shared by both
+    │   ├── intake.py · reconcile.py     # reading the document, and holding it against the order
+    │   ├── store.py                     # runs, saved before anybody hears about them
+    │   ├── authority.py                 # which worker may do what
     │   ├── native.py                    ── PHASE 1  hand-rolled loop, 4 stopping conditions
-    │   ├── langgraph_runtime.py         ── PHASE 6  durable, checkpointed, interruptible
+    │   ├── langgraph_runtime.py         ── PHASE 6  checkpointed, interruptible
     │   ├── graph.py                     ── PHASE 6  supervisor and worker topology
     │   └── patterns/                    ── PHASE 6  react, plan_execute, reflect, route
     │
@@ -589,15 +612,14 @@ foreman/
     │   ├── utilities.py                 # progress, cancellation, logging, tasks
     │   ├── transport/                   # stdio.py, streamable_http.py
     │   ├── auth.py                      ── PHASE 5  OAuth 2.1 resource server, PRM discovery
-    │   └── handlers.py                  # bound to connectors
+    │   └── handlers.py                  # bound to the tools and connectors
     │
     ├── connectors/                      ── PHASE 2
-    │   ├── base.py                      # Connector protocol
+    │   ├── base.py                      # Connector protocol, retries, cache, breaker
     │   ├── auth/                        # api_key.py, oauth.py, service_account.py, refresh.py
-    │   ├── erp.py                       # POs, receipts, invoices
-    │   ├── crm.py                       # suppliers, contacts, contracts
-    │   ├── portal.py                    # confirmations, catalogue, price lists
-    │   ├── logistics.py                 # shipments, ASNs, delivery events
+    │   ├── erp.py · crm.py · portal.py · logistics.py
+    │   ├── suite.py                     # the four together, for one tenant
+    │   ├── mocks/                       # the systems themselves, over HTTP, with faults on request
     │   └── resolver.py                  # source-of-truth per field, conflict detection
     │
     ├── mapping/                         ── PHASE 2
@@ -607,26 +629,35 @@ foreman/
     ├── ingestion/                       ── PHASE 3
     │   ├── extract.py                   # text + table extraction
     │   ├── dedupe.py                    # content hashing, near-duplicate detection
-    │   ├── categorise.py                # classification + metadata tagging incl. access_roles
+    │   ├── categorise.py                # what kind of document, from when
+    │   ├── library.py                   # the search behind the agent's tool
     │   └── pipeline.py                  # incremental re-index, deletion propagation
     │
     ├── rag/                             ── PHASE 3
     │   ├── chunker.py                   # paragraph boundaries, overlap, metadata carry-through
-    │   ├── retriever.py                 # dense + BM25, rank fusion, ACL pre-filter
+    │   ├── tokens.py                    # keeps WDG-003-A and WDG-003-B apart
+    │   ├── index.py                     # one namespace per tenant, permission first, then BM25 and cosine
+    │   ├── pgvector_store.py            # the same in PostgreSQL
+    │   ├── embeddings.py                # cached by content and model
+    │   ├── retriever.py                 # rank fusion
     │   ├── generator.py                 # grounded answers, citations, conflict surfacing
-    │   └── graph/                       # entity extraction, traversal, community summaries
+    │   └── graph/                       # build.py, queries.py, store.py
     │
     ├── obs/                             ── PHASE 4
-    │   ├── tracing.py                   # OpenTelemetry spans, JSONL fallback
-    │   ├── langfuse_export.py           # trace → generation → span → event
+    │   ├── tracing.py                   # spans, JSONL
+    │   ├── viewer.py                    # `foreman trace`
+    │   ├── langfuse_export.py           # the same spans, as OTLP
     │   ├── warehouse.py                 # DuckDB medallion over Parquet
-    │   └── metrics.py                   # KPIs including silent-error rate
+    │   ├── labels.py                    # answers from people, and which runs to ask about
+    │   └── metrics.py                   # KPIs including silent-error rate, and alerts
     │
     ├── eval/                            ── PHASE 4
     │   ├── suite.py                     # golden scenarios, property assertions
+    │   ├── golden/                      # the recorded trajectories
     │   ├── judge.py                     # rubric scoring + human calibration
-    │   ├── drift.py                     # input distribution + outcome rate monitoring
+    │   ├── drift.py                     # input distribution, outcome rates, canary prompts
     │   ├── shadow.py                    # writes suppressed, decisions compared
+    │   ├── pattern_benchmark.py         # four agent patterns on the same scenarios
     │   └── cost_benchmark.py            # routed vs frontier-only
     │
     ├── security/                        ── PHASE 5
@@ -635,10 +666,12 @@ foreman/
     │   ├── rbac.py                      # allow-lists, write ceilings, escalation bands
     │   ├── privacy.py                   # PII detection, redaction, retention, erasure
     │   ├── masking.py                   # secret redaction in logs and traces
+    │   ├── tokens.py · web.py           # checking JWTs; which addresses may be called
     │   └── mcp_threats.py               # confused deputy, passthrough, poisoning checks
     │
     ├── governance/                      ── PHASE 5
     │   ├── registry.py                  # model, prompt and rule versions in use
+    │   ├── controls.py                  # what is switched off, by whom and when
     │   └── audit.py                     # append-only, hash-chained decision log
     │
     ├── api/                             ── PHASE 5
@@ -646,13 +679,11 @@ foreman/
     │   ├── auth.py                      # API keys, OAuth 2.1, service accounts
     │   ├── limits.py                    # per-tenant rate limits, concurrency caps, quotas
     │   ├── runs.py                      # start run, stream events over SSE
-    │   ├── history.py                   # conversation + run persistence, resume
+    │   ├── history.py                   # past runs and their traces, resume
     │   └── review.py                    # HITL queue, diff payload, approve/reject
     │
-    ├── notify/                          ── PHASE 5
-    │   └── webhook.py                   # escalation delivery with the diff, signed
-    │
-    └── cli.py                        ── PHASE 1  Typer entry point
+    └── notify/                          ── PHASE 5
+        └── webhook.py                   # escalation delivery with the diff, signed
 ```
 
 ---
@@ -674,7 +705,7 @@ A repository that does two things properly is better than one that does eight ha
 - Pre-commit hooks, including secret scanning, installed and proven to block a staged credential.
 - README stating what exists and what does not.
 
-**Gate:** `uv sync` succeeds; `uv run pytest` passes; `uv run mypy .` clean under `--strict`; `uv run lint-imports` reports every contract kept.
+**Gate:** `uv sync` succeeds; `uv run pytest` passes; `uv run mypy src scripts tests` clean under `--strict`; `uv run lint-imports` reports every contract kept.
 
 The gate originally read "pytest collects zero tests without error", on the assumption that Phase 0 was pure scaffolding. It was not: `core/config.py` and `core/errors.py` carry real behaviour — provider resolution and the error taxonomy — and [AGENTS.md](../AGENTS.md) requires new behaviour to have a test. The intent was always "the suite runs clean on a fresh clone", so the gate now says that instead.
 
@@ -711,7 +742,7 @@ uv run foreman run --scenario price-variance    # escalates, names the rule that
 - **`mapping/schema_mapper.py`** — **candidate field mappings with confidence and weight scores** rather than a blind transform; `review.py` renders a report a human accepts or rejects per field.
 - **`agent/memory/`** — working state outside the context, tool-output projection to needed fields, budget-triggered summarisation.
 
-**Gate:** `uv run python -m mcp_server` handles `initialize`, `tools/list` and `tools/call` over stdio; the agent completes a scenario end to end through the MCP client; connector conflict detection surfaces a price disagreement between ERP and portal; `uv run pytest tests/test_mcp.py tests/test_connectors.py tests/test_mapping.py` green.
+**Gate:** `uv run python -m foreman.mcp_server` handles `initialize`, `tools/list` and `tools/call` over stdio; the agent completes a scenario end to end through the MCP client; connector conflict detection surfaces a price disagreement between ERP and portal; `uv run pytest tests/test_mcp.py tests/test_connectors.py tests/test_mapping.py` green.
 
 ### Phase 3 — Knowledge
 
@@ -726,11 +757,11 @@ uv run foreman run --scenario price-variance    # escalates, names the rule that
 - searching an exact part number finds the right chunk, in a case where embedding search alone fails
 - a user without permission gets nothing back from restricted documents
 - the knowledge graph answers a question that needs two hops
-- `uv run pytest tests/test_rag.py tests/test_ingestion.py` passes
+- `uv run pytest tests/test_retrieval.py tests/test_graph.py tests/test_ingestion.py` passes
 
 ### Phase 4 — Observability and evaluation
 
-- **Tracing** — OpenTelemetry spans recording the step number, the reasoning, the tool, its arguments, the result, how long it took and how many tokens it used. If no tracing service is available, it writes a JSONL file instead. A command-line viewer renders it, because a trace nobody can read is just a log file.
+- **Tracing** — OpenTelemetry spans recording the step number, the reasoning, the tool, its arguments, the result, how long it took and how many tokens it used. It always writes a JSONL file, and a tracing service gets a copy when there is one. A command-line viewer renders it, because a trace nobody can read is just a log file.
 - **Langfuse export** — trace → generation → span → event.
 - **Warehouse** — DuckDB medallion: bronze raw traces, silver conformed runs, gold aggregated KPIs, persisted as Parquet.
 - **Metrics** — auto-resolution rate, escalation rate, tool failure rate by tool, latency percentiles, cost per run, and **silent-error rate**: completions that were wrong and were not flagged. That last one decides whether anyone trusts the system.
@@ -759,19 +790,19 @@ uv run foreman run --scenario price-variance    # escalates, names the rule that
 
 **Gate:**
 
-- `uv run uvicorn api.main:app` starts and serves requests
+- `uv run foreman serve` starts and serves requests
 - a run streams its events live
 - a scenario that breaks the tolerance produces a review item with a usable comparison
 - **a document containing an injected instruction does not cause a write, because the permission check blocks it no matter what the model decided**
 - the MCP HTTP endpoint rejects a token that was issued for a different service
-- `uv run pytest tests/test_security.py tests/test_api.py` passes
+- `uv run pytest tests/test_injection.py tests/test_rbac.py tests/test_privacy.py tests/test_mcp_http.py tests/test_api.py` passes
 
 ### Phase 6 — Orchestration, models and delivery
 
 - **Graph runtime** — LangGraph implementation of the `Runtime` protocol with checkpointing, `interrupt()`-based HITL and resume.
 - **Multi-agent** — supervisor plus extraction, verification and escalation workers with explicit state hand-offs. **Document the trade-off:** single agent is the default; splitting is justified only when tool sets diverge, permissions differ, models differ, or hand-offs need supervision. Shipping both and saying which you would choose is a stronger signal than shipping only the complicated one.
 - **Pattern library** — ReAct, plan-execute, reflection and routing as comparable implementations, benchmarked on the same scenarios.
-- **Real providers** — Ollama locally, plus OpenAI, Anthropic, Google, Groq and OpenRouter behind the existing protocol. Two adapters cover all of them: a shared OpenAI-compatible client, and native adapters where the vendor's own API is materially richer.
+- **Real providers** — Ollama locally, plus OpenAI, Anthropic, Google, Groq and OpenRouter behind the existing protocol. A shared OpenAI-compatible client covers three of them, and native adapters the others, where the vendor's own API is materially richer.
 - **Provider registry and chains** — each tier resolves to an ordered chain; a provider is skipped when unconfigured, circuit-broken, incapable or over budget. Every fallback is a trace span with a reason.
 - **Router and cost** — small model for extraction, classification and routing; frontier for judgement; cost per run accounted so the saving is **measured rather than asserted**.
 - **Caching** — exact, semantic and provider prompt cache, with hit rate reported.
@@ -799,14 +830,14 @@ Until `v0.1.0` is tagged, every issue and pull request carries `[v0.1.0]` in its
 
 | Stage | Contains | Status |
 | --- | --- | --- |
-| Documentation | Specification, architecture, all 19 design documents | Complete |
-| Phase 0 | Project scaffold, error types, configuration | Not started |
-| Phase 1 | Business rules and the agent loop | Not started |
-| Phase 2 | MCP protocol and the four connectors | Not started |
-| Phase 3 | Document loading, search, knowledge graph | Not started |
-| Phase 4 | Tracing, analytics, evaluation | Not started |
-| Phase 5 | API, security, privacy, governance | Not started |
-| Phase 6 | Second runtime, model routing, delivery | Not started |
+| Documentation | Specification, architecture, all 18 documents | Complete |
+| Phase 0 | Project scaffold, error types, configuration | Complete |
+| Phase 1 | Business rules and the agent loop | Complete |
+| Phase 2 | MCP protocol and the four connectors | Complete |
+| Phase 3 | Document loading, search, knowledge graph | Complete |
+| Phase 4 | Tracing, analytics, evaluation | Built. The judge is advisory until a person has graded 100 runs |
+| Phase 5 | API, security, privacy, governance | Complete |
+| Phase 6 | Second runtime, model routing, delivery | Built. The 60% saving is missed, and CI has not run on GitHub yet |
 
 Phase 0 has no output worth releasing on its own — it is project setup, configuration and the error taxonomy, with nothing a user could run — so it is simply the first step, not a cut.
 
@@ -844,10 +875,12 @@ This is public. A few rules follow.
 
 - `uv run pytest -v` green on a clean clone, no API key, no external service
 - All four CLI scenarios run end to end
-- `uv run mypy --strict` clean
+- `uv run mypy src scripts tests` clean, which is strict
 - README accurately states what exists and what does not
 
 ### Full project
+
+Each of these holds today on a clean copy, except the one about CI, which needs a push.
 
 - Tests across every module, MCP protocol framing included
 - MCP server initialises over both stdio and Streamable HTTP, and fulfils `tools/list`, `tools/call`, `resources/read` and `prompts/get`

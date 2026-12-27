@@ -2,7 +2,7 @@
 
 Specification and design documentation for Foreman, an enterprise agent platform for procure-to-pay exception handling.
 
-> **Status:** these documents specify a system under construction. Each one states at the top which build phase its modules belong to. Where a document describes something not yet built, it says so — see [Repository hygiene](FOREMAN_SPEC.md#12-repository-hygiene).
+> **Status:** the system these documents describe is built, and `v0.1.0` has not been released. Each document says at the top what exists. Where it describes something that is not built or was not measured, it says so — see [Repository hygiene](FOREMAN_SPEC.md#12-repository-hygiene).
 
 ## Start here
 
@@ -22,8 +22,8 @@ Specification and design documentation for Foreman, an enterprise agent platform
 | --- | --- |
 | [FOREMAN_SPEC.md](FOREMAN_SPEC.md) | The master specification: scope, coverage map, architecture, stack, non-functional requirements, build plan, acceptance criteria |
 | [architecture.md](architecture.md) | Layers, structural invariants, run lifecycle, state, failure model, extension points |
-| [tech-stack.md](tech-stack.md) | The complete stack: dependency groups, the full `pyproject.toml`, per-layer rationale, model providers, optional services, environment variables, version and licence policy, supply chain, and everything deliberately excluded |
-| [decisions.md](decisions.md) | Seventeen architecture decision records, including what was deliberately left out |
+| [tech-stack.md](tech-stack.md) | The complete stack: dependency groups, per-layer rationale, model providers, optional services, environment variables, version and licence policy, supply chain, and everything deliberately excluded |
+| [decisions.md](decisions.md) | Twenty-nine architecture decision records, including what was deliberately left out |
 | [glossary.md](glossary.md) | Domain and platform vocabulary |
 
 ### Design
@@ -53,11 +53,12 @@ Specification and design documentation for Foreman, an enterprise agent platform
 | [scalability.md](scalability.md) | Sync and async, concurrency control, rate limiting, backpressure, long-running work, caching, scaling out, load testing |
 | [operations.md](operations.md) | Local development, uv, configuration, containers, CI/CD, environments, release, sustaining engineering |
 | [runbook.md](runbook.md) | Severity levels, diagnostics, eight incident procedures, kill switches, recovery, post-incident |
+| [phases/](phases/) | One page per phase: what it delivered, and how to see it work |
 
 ## Conventions
 
 - **Module paths are package-relative.** Foreman uses a `src/` layout, so `rules/engine.py` means `src/foreman/rules/engine.py` and imports read `from foreman.rules import engine`. See [FOREMAN_SPEC.md §9](FOREMAN_SPEC.md#9-repository-layout).
-- **Phase markers.** Every document states which build phase its subject belongs to. Phases are dependency order, not a schedule; see [FOREMAN_SPEC.md](FOREMAN_SPEC.md) §10.
+- **Phases.** They are dependency order, not a schedule; see [FOREMAN_SPEC.md](FOREMAN_SPEC.md) §10.
 - **Claims match code.** A document describing something unbuilt says so in its status line.
 - **Decisions live in one place.** Rationale belongs in [decisions.md](decisions.md); other documents link to it rather than re-arguing.
 - **Documentation is versioned with the code it describes.** A change to a module updates its document in the same commit.
