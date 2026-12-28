@@ -25,7 +25,7 @@ repos:
   - repo: https://github.com/astral-sh/ruff-pre-commit
     # Pinned to the version in uv.lock. A different ruff version here would
     # mean the hook and `uv run ruff` can disagree about the same code.
-    rev: v0.16.7
+    rev: v0.17.8
     hooks:
       - id: ruff
         args: ["--fix"]
