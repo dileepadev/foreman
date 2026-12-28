@@ -10,7 +10,7 @@ It follows the [agents.md](https://agents.md/) standard: one file at the reposit
 
 Foreman handles supplier order confirmations using AI agents. It is a reference implementation built to professional standards. It is not a live production system.
 
-**Current state: all six phases are built, and nothing has been released.** What is still open is at the top of [TODO.md](TODO.md). Read [docs/FOREMAN_SPEC.md](docs/FOREMAN_SPEC.md) before you write anything.
+**Current state: all six phases are built, and `v0.1.0` is the first release.** What is still open is at the top of [TODO.md](TODO.md). Read [docs/FOREMAN_SPEC.md](docs/FOREMAN_SPEC.md) before you write anything.
 
 The main idea, which answers most design questions on its own:
 

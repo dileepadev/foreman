@@ -9,7 +9,7 @@ Changes are organized into the following categories:
 - **Fixed:** Bug fixes that resolve issues or correct unintended behavior.
 - **Removed:** Features or components that have been removed from the project.
 
-## [v0.1.0] - Unreleased
+## [v0.1.0] - 2026-12-31
 
 The first release: an agent that handles the exceptions between a purchase order and what the supplier confirmed. Rules in code decide, a model reads and writes, and a person gets what neither may settle.
 

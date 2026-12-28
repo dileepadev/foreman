@@ -11,7 +11,7 @@ Foreman handles a real business process — checking supplier order confirmation
 - A human approves anything that cannot be undone.
 
 > [!IMPORTANT]
-> **Current status: all six phases are built, and `v0.1.0` has not been released.** One promise is still open: the scored judge has not been checked against people, so its scores decide nothing. Routing between small and large models saves 41%, where the plan said 60%. See [Status](#status).
+> **Current status: `v0.1.0`, the first release. All six phases are built.** One promise is still open: the scored judge has not been checked against people, so its scores decide nothing. Routing between small and large models saves 41%, where the plan said 60%. See [Status](#status).
 
 ---
 
@@ -209,7 +209,6 @@ Phases ran in order because each one needs the last. Each ends with a checkpoint
 ### What has not been tried
 
 - **Hosted models.** The five hosted providers are tested against recorded wire formats, not against the vendors. Only Ollama has been run for real.
-- **The release workflow.** Nothing has been released. The checks before it run on every pull request, and they start every service in the compose file.
 
 Detailed checklists: [TODO.md](TODO.md). What each phase contains and how it is checked: [docs/FOREMAN_SPEC.md](docs/FOREMAN_SPEC.md#10-build-plan).
 

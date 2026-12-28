@@ -1,6 +1,6 @@
 # Development and Operations
 
-> Status: built. Every pull request runs the checks on GitHub, and one job starts the whole compose file and looks for what Foreman wrote there. The release workflow has not run, because nothing has been released.
+> Status: built. Every pull request runs the checks on GitHub, and one job starts the whole compose file and looks for what Foreman wrote there. A version tag publishes, and nothing else does.
 
 How the project is built, packaged, tested, shipped and maintained. Aimed at someone cloning the repository for the first time and at whoever has to keep it running afterwards.
 
