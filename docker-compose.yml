@@ -87,7 +87,7 @@ services:
 
   # Models on this machine. Fetch one with: docker compose exec ollama ollama pull qwen3:4b-instruct
   ollama:
-    image: ollama/ollama:0.40.25@sha256:d77166071334b4e4f1047054cbf9492e444b2d34dcd4b4dea571ef3aeeed896d
+    image: ollama/ollama:0.40.26@sha256:668c3d617fb5909328accbb74eb435e2fde5573a6b8227636c6d90fa0abf52b5
     restart: unless-stopped
     logging: *logging
     ports: ["127.0.0.1:${FOREMAN_OLLAMA_PORT:-11434}:11434"]
@@ -174,7 +174,7 @@ services:
       retries: 10
 
   langfuse-clickhouse:
-    image: clickhouse/clickhouse-server:26.3.62.3@sha256:de3e47c64078aa196dae2349e048fc98ba81947f651f5c20e06e46baea8ae40a
+    image: clickhouse/clickhouse-server:26.3.85.2@sha256:60aadc8d1d0a0ca166512d0d89e1f80d253101c423586405d99118bb5576e5c4
     restart: unless-stopped
     logging: *logging
     user: "101:101"
