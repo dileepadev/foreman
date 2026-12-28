@@ -41,3 +41,6 @@ updates:
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
+      # 26.3 has long-term support. 26.12 never became healthy in the stack test.
+      - dependency-name: clickhouse/clickhouse-server
+        update-types: ["version-update:semver-minor"]

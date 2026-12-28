@@ -58,12 +58,9 @@ class Peer:
         """The answer, whether it came by itself or at the end of a stream."""
         response = await self.post(self.message(method, params))
         assert response.status_code == 200, response.text
-        found: dict[str, Any]
         if response.headers["content-type"].startswith("text/event-stream"):
-            found = json.loads([d async for _, _, d in read_events(response)][-1])
-        else:
-            found = response.json()
-        return found
+            return dict(json.loads([d async for _, _, d in read_events(response)][-1]))
+        return dict(response.json())
 
 
 @asynccontextmanager
@@ -289,7 +286,8 @@ async def guarded(issuer: Issuer, app: Foreman | None = None) -> AsyncIterator[S
 
 
 def token_for_mcp(issuer: Issuer, **changes: Any) -> str:
-    return issuer.token(**({"aud": "https://foreman.example/mcp"} | changes))
+    claims: dict[str, Any] = {"aud": "https://foreman.example/mcp"}
+    return issuer.token(**(claims | changes))
 
 
 async def test_a_client_is_told_where_to_get_a_token() -> None:

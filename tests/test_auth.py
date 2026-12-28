@@ -49,8 +49,8 @@ class Door:
         )
 
     async def key(self, **options: Any) -> str:
-        given = {"tenant_id": "demo", "name": "ci", "role": "buyer", "by": "op"} | options
-        return (await self.keys.create(**given))[0]
+        given: dict[str, Any] = {"tenant_id": "demo", "name": "ci", "role": "buyer", "by": "op"}
+        return (await self.keys.create(**(given | options)))[0]
 
     async def why(self, credential: str | None) -> str:
         with pytest.raises(InvalidToken) as refused:
@@ -301,8 +301,8 @@ async def test_a_reader_reads_and_a_stranger_sees_nothing() -> None:
     async with served(auth_required=True) as s:
 
         async def headers(**options: Any) -> dict[str, str]:
-            given = {"tenant_id": "demo", "name": "k", "role": "buyer", "by": "op"} | options
-            key, _ = await s.service.keys.create(**given)
+            given: dict[str, Any] = {"tenant_id": "demo", "name": "k", "role": "buyer", "by": "op"}
+            key, _ = await s.service.keys.create(**(given | options))
             return {"authorization": f"Bearer {key}"}
 
         buyer, viewer = await headers(), await headers(role="viewer")
