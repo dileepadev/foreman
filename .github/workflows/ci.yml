@@ -189,7 +189,7 @@ jobs:
       # Fails when a property does not hold, or when a run got more than 20% dearer or longer.
       - run: uv run foreman eval --report reports/golden.md
       - run: uv run foreman bench patterns | tee reports/patterns.md
-      - run: uv run foreman bench cost | tee reports/cost.md
+      - run: uv run foreman bench cost --at-least 35 | tee reports/cost.md
       - name: What breaks under load
         # Timings are left out: a shared runner is not a measuring instrument.
         run: >

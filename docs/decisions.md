@@ -446,3 +446,15 @@ The capability object is what makes the chain safe. Providers are **not** interc
 **Why.** Whether something was done already is a fact, and facts belong to code (ADR-001). It also stops lookups that cannot help: nobody can search a contract for a price that could not be read.
 
 **Cost.** A new kind of lookup needs a line of code as well as a tool. One search is made for each run and not for each line, so two disputed prices share it.
+
+---
+
+## ADR-031 — The saving is held to what was measured
+
+**Context.** The plan said that routing would save 60% against the large model alone. That was a guess, made before there was anything to measure. The golden suite shows 41%. Nine of its twelve scenarios are exceptions, and an exception is what the large model is asked about.
+
+**Decision.** The target is 35% on the golden suite, and CI fails below it. The 60% stays in the documents as a plan that was missed.
+
+**Why.** A target nobody expects to meet guards nothing: the saving could have dropped to 10% and the report would have said "missed", as before. Adding ordinary orders until the number reads 60% would measure the mix and not the router.
+
+**Cost.** The new number was chosen after the result was known, so it proves nothing about the router. It only notices when things get worse. What a real week saves is still unknown.

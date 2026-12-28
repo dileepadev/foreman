@@ -101,8 +101,8 @@ def test_every_setting_exists(page: Path) -> None:
 def test_every_decision_is_counted() -> None:
     """The number is written in words, in three places."""
     text = (ROOT / "docs" / "decisions.md").read_text(encoding="utf-8")
-    assert len(re.findall(r"^## ADR-\d{3}", text, re.M)) == 30
-    assert "Thirty" in (ROOT / "docs" / "README.md").read_text(encoding="utf-8")
+    assert len(re.findall(r"^## ADR-\d{3}", text, re.M)) == 31
+    assert "Thirty-one" in (ROOT / "docs" / "README.md").read_text(encoding="utf-8")
 
 
 def test_nothing_private_is_checked_in() -> None:

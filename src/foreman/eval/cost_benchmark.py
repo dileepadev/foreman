@@ -35,9 +35,9 @@ from foreman.scenarios import Scenario
 
 __all__ = ["TARGET", "CostRow", "compare_costs", "render_costs", "saving"]
 
-#: What routing should save. The suite is mostly exceptions, which are the runs that need
-#: the large model, so this is harder to reach here than on ordinary days.
-TARGET = Decimal("0.60")
+#: What routing has to save on this suite. The plan said 60%, before anybody had measured it.
+#: The suite is mostly exceptions, which are the runs that need the large model. See ADR-031.
+TARGET = Decimal("0.35")
 
 
 class CostRow(BaseModel):

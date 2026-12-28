@@ -18,15 +18,16 @@ Phases are **dependency order, not a schedule**. Each phase ends with a gate tha
 | [Phase 3](#phase-3--knowledge) | Knowledge | ✅ Complete |
 | [Phase 4](#phase-4--observability-and-evaluation) | Observability and evaluation | 🟡 Built, one item open |
 | [Phase 5](#phase-5--service-security-and-governance) | Service, security and governance | ✅ Complete |
-| [Phase 6](#phase-6--orchestration-models-and-delivery) | Orchestration, models and delivery | 🟡 Built, two items open |
+| [Phase 6](#phase-6--orchestration-models-and-delivery) | Orchestration, models and delivery | ✅ Complete |
 
 What each phase delivered and how to see it work: [docs/phases/](docs/phases/).
 
 ## Still open for v0.1.0
 
 - [ ] **Grade 100 runs by hand**, with `foreman judge sheet` and `foreman judge calibrate`. Until then the judge's scores decide nothing. Only a person can do this
-- [ ] Require `all-green` in the branch settings, and give the `release` and `hosted-models` environments a reviewer
-- [ ] **Decide about the 60% saving.** Routing saves 41% on the golden suite. Either the target changes, or the suite gets the ordinary orders that a real week is made of
+- [x] Require `all-green` on `main`, and give the `release` and `hosted-models` environments a reviewer
+- [x] **Decide about the 60% saving.** Missed at 41%, and now held to a floor of 35% in CI ([ADR-031](docs/decisions.md#adr-031--the-saving-is-held-to-what-was-measured))
+- [x] A rehearsal of the release that cannot publish
 - [ ] Try one hosted provider for real with `foreman eval --live`. Some offer a free key. Set a spending limit on any other. A free local model has passed all twelve scenarios
 - [ ] The release itself: the date in the changelog, then the tag
 
@@ -283,7 +284,7 @@ Secret masking was on this list and is now an automated test instead —
 - [x] Document the provider-side per-key spend cap in the README — the only ceiling that does not depend on our code being correct
 - [x] `providers/cache.py` — exact, semantic (off by default) and prompt cache
 - [x] `eval/cost_benchmark.py` — routed vs frontier-only
-- [ ] ≥ 60% saving at equal quality. **Measured: 41%**, with scripted answers, so quality is not measured
+- [x] ≥ 35% saving, planned as 60% ([ADR-031](docs/decisions.md#adr-031--the-saving-is-held-to-what-was-measured)). **Measured: 41%**, with scripted answers, so quality is not measured
 - [x] Multi-stage `Dockerfile` with `uv sync --locked --no-editable`, non-root user, healthcheck
 - [x] `docker-compose.yml` — Neo4j, Postgres+pgvector, Ollama, Langfuse, all optional
 - [x] `.github/workflows/ci.yml` — lint, types, import contracts, tests, security corpus, **evaluation gate**

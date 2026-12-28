@@ -1,9 +1,11 @@
-# Only a version tag starts this, and only a person pushes a tag. A merge publishes nothing.
+# Only a version tag publishes, and only a person pushes a tag. A merge publishes nothing.
+# Started by hand this is a rehearsal: the same steps in a job that is only allowed to read.
 name: release
 
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -24,11 +26,20 @@ jobs:
   notes:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.notes.outputs.tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: python3 scripts/release_notes.py "$GITHUB_REF_NAME" > notes.md
+      - id: notes
+        run: |
+          tag=$GITHUB_REF_NAME
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            tag=v$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
+          fi
+          python3 scripts/release_notes.py "$tag" > notes.md
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: notes
@@ -37,13 +48,52 @@ jobs:
   ci:
     uses: ./.github/workflows/ci.yml
 
+  # Everything a release does up to the point where somebody else could see it.
+  rehearse:
+    if: github.event_name == 'workflow_dispatch'
+    needs: [notes, ci]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - id: names
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=semver,pattern={{version}},value=${{ needs.notes.outputs.tag }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ needs.notes.outputs.tag }}
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          push: false
+          tags: ${{ steps.names.outputs.tags }}
+          labels: ${{ steps.names.outputs.labels }}
+          sbom: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.notes.outputs.tag }}
+          NAMES: ${{ steps.names.outputs.tags }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" --name notes --repo "$GITHUB_REPOSITORY"
+          { echo "Rehearsal of $TAG. Nothing was published."; echo; echo "$NAMES"; echo; cat notes.md; } \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+
   publish:
+    if: github.event_name == 'push'
     needs: [notes, ci]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     # Give this environment a required reviewer, and a tag alone is not enough either.
     environment: release
     permissions:
+      actions: read
       contents: write
       packages: write
       id-token: write

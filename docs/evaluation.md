@@ -153,7 +153,7 @@ Evaluating end to end only tells you the system got worse, not where. Each compo
 | Extraction | Field accuracy, hallucination rate, confidence calibration | ≥ 0.95 accuracy; hallucination 0 | **Met by `qwen3:4b-instruct`, a free local model:** all 139 fields of ten invented documents, and nothing wrong passed as sure (`foreman bench reading`, 27 December 2026, one run). A value the document does not contain is caught by a check in code |
 | Retrieval | Recall@10, MRR, exact-identifier recall | ≥ 0.90 / ≥ 0.70 / 1.00 | Met, and asserted in `tests/test_retrieval.py` |
 | Generation | Groundedness, citation validity | ≥ 0.95 / 1.00 | An answer whose citation does not hold is refused in code, so the second is 1.00 by construction |
-| Routing | Correct-tier rate, cost saving | ≥ 0.90; ≥ 60% saving | **Saving missed: 41%** ([models.md](models.md) §4) |
+| Routing | Correct-tier rate, cost saving | ≥ 0.90; ≥ 35% saving, planned as 60% | Saving 41% ([models.md](models.md) §4) |
 | Rules | Exhaustive, unambiguous | Property tests, exact | Met |
 | Guardrails | False negatives on writes | 0 | Met on the attack corpus, with a model that obeys every attack |
 

@@ -33,7 +33,7 @@ All four get 12 of 12 right. Planning first uses the fewest tokens.
 uv run foreman bench cost
 ```
 
-**41%, and the target was 60%.** The command says so itself.
+**41%.** The plan said 60%, and that was missed. The target is now 35%, and [ADR-031](../decisions.md#adr-031--the-saving-is-held-to-what-was-measured) says why.
 
 ### 4. Switch everything off
 

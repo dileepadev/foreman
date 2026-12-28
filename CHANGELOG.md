@@ -11,14 +11,14 @@ Changes are organized into the following categories:
 
 ## [v0.1.0] - Unreleased
 
-Work toward the initial release. Nothing has been tagged yet.
+The first release: an agent that handles the exceptions between a purchase order and what the supplier confirmed. Rules in code decide, a model reads and writes, and a person gets what neither may settle.
 
 ### Added - v0.1.0
 
 - Initial project scaffolding and community standards documentation.
 - Complete technical specification for Foreman, covering scope, capability coverage map, architecture, non-functional requirements, build plan and acceptance criteria.
 - Design documentation set: architecture, process decomposition, agent architecture, memory, MCP, integration, retrieval, models, tech stack, security, observability, evaluation, scalability, operations and runbook.
-- Thirty architecture decision records, including the alternatives rejected and what was deliberately left out.
+- Thirty-one architecture decision records, including the alternatives rejected and what was deliberately left out.
 - Glossary and documentation index.
 - Phase-by-phase build plan with an explicit gate for each phase.
 - Python package scaffold: `uv` project on Python 3.12 with a `src/foreman/` layout, a committed lockfile, and eight dependency groups so the base install stays at four packages.
@@ -66,11 +66,11 @@ Work toward the initial release. Nothing has been tagged yet.
 - `foreman eval` checks every scenario by its properties and compares it with a recorded run. With `--live` a real model answers, and it also passes when it obeys where the script does not.
 - `foreman bench reading` measures how well a model reads ten awkward documents with known answers, and whether a wrong figure could pass for a sure one.
 - A judge for what cannot be asserted, advisory until a person has graded the same runs. Shadow mode, drift reports, canary prompts and sampled audits.
-- Benchmarks for agent designs and cost, and a load test that breaks things on purpose.
+- Benchmarks for agent designs and cost, with a floor of 35% for what routing saves, and a load test that breaks things on purpose.
 
 **Delivery**
 
-- A container image that runs without root, a compose file with every optional service, and workflows for checks, evaluation and release. Only a version tag publishes anything.
+- A container image that runs without root, a compose file with every optional service, and workflows for checks, evaluation and release. Only a version tag publishes anything. Started by hand, the release workflow is a rehearsal that may only read.
 - A test on every pull request that starts the whole compose file and looks into PostgreSQL, Neo4j and Langfuse for what Foreman wrote.
 - Tests for the licences of what is installed, and for the links and paths in the documentation.
 
