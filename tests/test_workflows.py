@@ -50,6 +50,16 @@ def test_only_a_version_tag_can_publish() -> None:
     assert "branches" not in trigger
 
 
+def test_a_rehearsal_of_the_release_may_only_read() -> None:
+    text = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+    before, _, rest = text.partition("\n  rehearse:\n")
+    rehearsal, _, publishing = rest.partition("\n  publish:\n")
+    assert "if: github.event_name == 'workflow_dispatch'" in rehearsal
+    assert publishing.startswith("    if: github.event_name == 'push'\n")
+    for part in (before, rehearsal):
+        assert not re.search(r"push: true|: write|release create|login-action", part)
+
+
 def test_every_evaluation_can_read_documents_on_its_own_machine() -> None:
     """The router refuses to start otherwise, and the job would only show it when it runs."""
     text = (ROOT / ".github" / "workflows" / "eval.yml").read_text(encoding="utf-8")

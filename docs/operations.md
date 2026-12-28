@@ -233,7 +233,11 @@ The same checks again, and nothing is published ([ADR-029](decisions.md#adr-029-
 
 ### On tag
 
-`release.yml` runs the checks once more, takes the notes from the changelog, builds and pushes the image with its version, signs where it came from, and creates the GitHub release. It stops when the tag, the version in `pyproject.toml` and a dated changelog section do not agree. Process in [VERSIONING.md](../VERSIONING.md).
+`release.yml` runs the checks once more, takes the notes from the changelog, builds and pushes the image with its version, signs where it came from, and creates the GitHub release. It stops when the tag, the version in `pyproject.toml` and a dated changelog section do not agree, and it waits for the reviewer of the `release` environment before it publishes.
+
+**To rehearse it,** start the workflow by hand on the branch that holds the dated changelog. It runs the same checks, writes the same notes and builds the same image, in a job that is only allowed to read. It does not try the login to the registry, the push, the signature or the GitHub release: those happen for the first time with the first tag.
+
+Process in [VERSIONING.md](../VERSIONING.md).
 
 ### Caching
 
@@ -267,7 +271,8 @@ Per [VERSIONING.md](../VERSIONING.md). The pre-tag checklist:
 4. README status table matches reality — this is the one that slips.
 5. Version bumped in `pyproject.toml`, `uv lock` refreshed.
 6. Docs describing changed modules updated in the same commit.
-7. The date on the changelog section, then the tag. Pushing the tag publishes.
+7. The date on the changelog section, in a release pull request, and a rehearsal on its branch.
+8. Merge it, then push the tag. Approving the `release` environment publishes.
 
 Release cuts by capability: [FOREMAN_SPEC.md](FOREMAN_SPEC.md) §11.
 
