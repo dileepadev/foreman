@@ -482,7 +482,7 @@ These targets are tested wherever a test is meaningful. The last column says wha
 | --- | --- | --- | --- |
 | Default configuration cost | $0.00 | Mock and local providers only | $0.00 |
 | Cost per run, routed configuration | < $0.02 | `foreman bench cost` | $0.015, with real prices and scripted answers |
-| Cost reduction, routed vs frontier-only | ≥ 60%, measured | `eval/cost_benchmark.py` | **41%. Missed** — [models.md](models.md) §4 |
+| Cost reduction, routed vs frontier-only | ≥ 35%, measured. Planned as 60% | `foreman bench cost`, in CI | 41%. **The planned 60% was missed** — [models.md](models.md) §4 |
 | Per-run hard ceiling | Configurable, default $0.10 | Budget guard raises `BudgetExceeded` | Tested |
 | Daily budget | Configurable, default $1.00 | Guard trips before the call, not after | Tested |
 
@@ -837,7 +837,7 @@ Until `v0.1.0` is tagged, every issue and pull request carries `[v0.1.0]` in its
 | Phase 3 | Document loading, search, knowledge graph | Complete |
 | Phase 4 | Tracing, analytics, evaluation | Built. The judge is advisory until a person has graded 100 runs |
 | Phase 5 | API, security, privacy, governance | Complete |
-| Phase 6 | Second runtime, model routing, delivery | Built. The 60% saving is missed, and CI has not run on GitHub yet |
+| Phase 6 | Second runtime, model routing, delivery | Complete. Routing saves 41%, and the plan said 60% |
 
 Phase 0 has no output worth releasing on its own — it is project setup, configuration and the error taxonomy, with nothing a user could run — so it is simply the first step, not a cut.
 

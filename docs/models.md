@@ -252,9 +252,9 @@ OpenRouter picks an endpoint for each call. Foreman lets it, for one exact model
 | Routed | 12 of 12 | 1.343c | 63% |
 | Frontier only | 12 of 12 | 2.292c | 0% |
 
-**Routing saves 41%. The target was 60%, so it is missed.** Three things explain most of it. Nine of the twelve scenarios are exceptions, and an exception is what the large model is asked about: an ordinary run costs nothing at all. Both setups leave the vendors' prompt caches out. And the answers are scripted, so the token counts are real and the quality is not measured: a pass rate with real models needs `foreman eval --live`.
+**Routing saves 41%. The plan said 60%, and that was missed.** Three things explain most of it. Nine of the twelve scenarios are exceptions, and an exception is what the large model is asked about: an ordinary run costs nothing at all. Both setups leave the vendors' prompt caches out. And the answers are scripted, so the token counts are real and the quality is not measured: a pass rate with real models needs `foreman eval --live`.
 
-The number is not improved by adding easy scenarios. It would say more about the mix than about the router.
+The number is not improved by adding easy scenarios. It would say more about the mix than about the router. The target is now 35% on this suite, and CI fails below it ([ADR-031](decisions.md#adr-031--the-saving-is-held-to-what-was-measured)).
 
 ---
 

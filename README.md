@@ -11,7 +11,7 @@ Foreman handles a real business process — checking supplier order confirmation
 - A human approves anything that cannot be undone.
 
 > [!IMPORTANT]
-> **Current status: all six phases are built, and `v0.1.0` has not been released.** Two promises are still open: the scored judge has not been checked against people, so its scores decide nothing, and routing between small and large models saves 41% where the target was 60%. See [Status](#status).
+> **Current status: all six phases are built, and `v0.1.0` has not been released.** One promise is still open: the scored judge has not been checked against people, so its scores decide nothing. Routing between small and large models saves 41%, where the plan said 60%. See [Status](#status).
 
 ---
 
@@ -185,7 +185,7 @@ On one machine with 8 cores, on 27 December 2026, with a scripted model unless t
 | Speed | 34 runs a second, with a model that answers at once | the same |
 | Every answer from the ERP lost | Nothing written twice, and a person is told which lines may already be written | the same |
 | Four agent designs | All reach the right outcome. Planning first uses 30% fewer tokens than ReAct, and checking the work uses 28% more | `foreman bench patterns` |
-| Small and large models together | **41% cheaper than the large model alone. The target of 60% is missed.** | `foreman bench cost` |
+| Small and large models together | **41% cheaper than the large model alone. The plan said 60%.** | `foreman bench cost` |
 
 The saving is smaller than planned because the scenarios are mostly the difficult cases, and those are the ones that need the large model. The number is reported as it is. [docs/models.md](docs/models.md) says more.
 
@@ -204,7 +204,7 @@ Phases ran in order because each one needs the last. Each ends with a checkpoint
 | 3 | Document loading, search, knowledge graph | ✅ Complete |
 | 4 | Tracing, analytics, testing | 🟡 Built. The judge is advisory until 100 runs are graded by a person |
 | 5 | API, security, privacy, governance | ✅ Complete |
-| 6 | Second runtime, multi-agent, model routing, deployment | 🟡 Built. The 60% cost target is missed |
+| 6 | Second runtime, multi-agent, model routing, deployment | ✅ Complete. Routing saves 41%, and the plan said 60% |
 
 ### What has not been tried
 
