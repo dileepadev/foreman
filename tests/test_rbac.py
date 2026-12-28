@@ -24,7 +24,8 @@ VALUES = [Decimal(v) for v in ("0", "4999.99", "5000", "5000.01", "25000", "2500
 
 
 def who(role: str, **changes: Any) -> Principal:
-    return Principal(**({"principal_id": f"{role}-1", "tenant_id": "demo", "role": role} | changes))
+    fields: dict[str, Any] = {"principal_id": f"{role}-1", "tenant_id": "demo", "role": role}
+    return Principal(**(fields | changes))
 
 
 def ask(caller: Principal, scope: Scope, value: Decimal = Decimal(0), **changes: Any) -> Any:
