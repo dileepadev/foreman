@@ -102,4 +102,4 @@ The first release: an agent that handles the exceptions between a purchase order
 <!-- v1.0.0 -->
 <!-- v0.0.1 -->
 
-[v0.1.0]: https://github.com/dileepadev/foreman/branches
+[v0.1.0]: https://github.com/dileepadev/foreman/releases/tag/v0.1.0

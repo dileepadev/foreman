@@ -221,7 +221,7 @@ flowchart LR
     PR --> K["stack — every service in the compose file, started and used"]
 ```
 
-All jobs run in parallel, and `all-green` passes only when every one of them has. That is the one check to require in the branch settings, which has not been done. The evaluation gate is the distinctive one: **a pull request that regresses the golden traces, or raises cost per run by more than 20%, does not merge.** Thresholds and reporting: [evaluation.md](evaluation.md) §9.
+All jobs run in parallel, and `all-green` passes only when every one of them has. That is the one check that the branch settings require on `main`. The evaluation gate is the distinctive one: **a pull request that regresses the golden traces, or raises cost per run by more than 20%, does not merge.** Thresholds and reporting: [evaluation.md](evaluation.md) §9.
 
 ### CI uses no paid API
 
