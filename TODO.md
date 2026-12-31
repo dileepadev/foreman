@@ -22,14 +22,14 @@ Phases are **dependency order, not a schedule**. Each phase ends with a gate tha
 
 What each phase delivered and how to see it work: [docs/phases/](docs/phases/).
 
-## Still open for v0.1.0
+## Open after v0.1.0
 
 - [ ] **Grade 100 runs by hand**, with `foreman judge sheet` and `foreman judge calibrate`. Until then the judge's scores decide nothing. Only a person can do this
 - [x] Require `all-green` on `main`, and give the `release` and `hosted-models` environments a reviewer
 - [x] **Decide about the 60% saving.** Missed at 41%, and now held to a floor of 35% in CI ([ADR-031](docs/decisions.md#adr-031--the-saving-is-held-to-what-was-measured))
 - [x] A rehearsal of the release that cannot publish
 - [ ] Try one hosted provider for real with `foreman eval --live`. Some offer a free key. Set a spending limit on any other. A free local model has passed all twelve scenarios
-- [ ] The release itself: the date in the changelog, then the tag
+- [x] The release itself: the date in the changelog, then the tag
 
 ## Known limits, on purpose
 

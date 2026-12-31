@@ -822,9 +822,7 @@ uv run foreman run --scenario price-variance    # escalates, names the rule that
 
 Version numbers follow [VERSIONING.md](../VERSIONING.md).
 
-**Nothing has been released yet.** There are no tags and no GitHub releases. `v0.1.0` is the initial release, and everything currently planned belongs to it: the documentation set and all seven build phases.
-
-Until `v0.1.0` is tagged, every issue and pull request carries `[v0.1.0]` in its title.
+`v0.1.0` is the initial release. Everything planned so far belongs to it: the documentation set and all seven build phases.
 
 ### What v0.1.0 contains
 

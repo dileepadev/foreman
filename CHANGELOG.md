@@ -9,7 +9,11 @@ Changes are organized into the following categories:
 - **Fixed:** Bug fixes that resolve issues or correct unintended behavior.
 - **Removed:** Features or components that have been removed from the project.
 
-## [v0.1.0] - Unreleased
+## [Unreleased]
+
+- Changes for the next release are available in development branches.
+
+## [v0.1.0] - 2026-12-31
 
 The first release: an agent that handles the exceptions between a purchase order and what the supplier confirmed. Rules in code decide, a model reads and writes, and a person gets what neither may settle.
 
@@ -74,6 +78,11 @@ The first release: an agent that handles the exceptions between a purchase order
 - A test on every pull request that starts the whole compose file and looks into PostgreSQL, Neo4j and Langfuse for what Foreman wrote.
 - Tests for the licences of what is installed, and for the links and paths in the documentation.
 
+### Changed - v0.1.0
+
+- `langgraph` is opt-in, also for the served API. Runs survive a restart without it.
+- The Phase 0 gate no longer requires that the test suite collect zero tests. It was written assuming Phase 0 would be pure scaffolding, but the settings and error modules carry real behaviour, and `AGENTS.md` requires new behaviour to have a test.
+
 ### Fixed - v0.1.0
 
 - A misspelled provider name in a tier chain was silently skipped rather than reported. `provider_configured()` answered "not configured" for any unrecognised name, which is indistinguishable from a provider whose credential is simply absent. Unknown names are now rejected when settings load; a missing credential still skips, as documented.
@@ -90,16 +99,11 @@ The first release: an agent that handles the exceptions between a purchase order
 - The keys that stop a line being written twice were ignored after two days and never deleted. Now they are deleted.
 - Search in PostgreSQL missed its target of 200 ms with 10,000 chunks. The words are now scored in the database. Taking a document out took seconds, and an index was missing.
 
-### Changed - v0.1.0
-
-- `langgraph` is opt-in, also for the served API. Runs survive a restart without it.
-- The Phase 0 gate no longer requires that the test suite collect zero tests. It was written assuming Phase 0 would be pure scaffolding, but the settings and error modules carry real behaviour, and `AGENTS.md` requires new behaviour to have a test.
-
 <!-- e.g., -->
 <!-- Unreleased -->
 <!-- v2.0.0 -->
-<!-- v1.1.0 -->
-<!-- v1.0.0 -->
+<!-- v0.1.0 -->
 <!-- v0.0.1 -->
 
-[v0.1.0]: https://github.com/dileepadev/foreman/branches
+[Unreleased]: https://github.com/dileepadev/foreman/branches
+[v0.1.0]: https://github.com/dileepadev/foreman/releases/tag/v0.1.0

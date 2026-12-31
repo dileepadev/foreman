@@ -2,7 +2,7 @@
 
 Specification and design documentation for Foreman, an enterprise agent platform for procure-to-pay exception handling.
 
-> **Status:** the system these documents describe is built, and `v0.1.0` has not been released. Each document says at the top what exists. Where it describes something that is not built or was not measured, it says so — see [Repository hygiene](FOREMAN_SPEC.md#12-repository-hygiene).
+> **Status:** the system these documents describe is built, and `v0.1.0` is its first release. Each document says at the top what exists. Where it describes something that is not built or was not measured, it says so — see [Repository hygiene](FOREMAN_SPEC.md#12-repository-hygiene).
 
 ## Start here
 

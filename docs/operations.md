@@ -1,6 +1,6 @@
 # Development and Operations
 
-> Status: built. Every pull request runs the checks on GitHub, and one job starts the whole compose file and looks for what Foreman wrote there. The release workflow has not run, because nothing has been released.
+> Status: built. Every pull request runs the checks on GitHub, and one job starts the whole compose file and looks for what Foreman wrote there. A version tag publishes, and nothing else does.
 
 How the project is built, packaged, tested, shipped and maintained. Aimed at someone cloning the repository for the first time and at whoever has to keep it running afterwards.
 
@@ -221,7 +221,7 @@ flowchart LR
     PR --> K["stack — every service in the compose file, started and used"]
 ```
 
-All jobs run in parallel, and `all-green` passes only when every one of them has. That is the one check to require in the branch settings, which has not been done. The evaluation gate is the distinctive one: **a pull request that regresses the golden traces, or raises cost per run by more than 20%, does not merge.** Thresholds and reporting: [evaluation.md](evaluation.md) §9.
+All jobs run in parallel, and `all-green` passes only when every one of them has. That is the one check that the branch settings require on `main`. The evaluation gate is the distinctive one: **a pull request that regresses the golden traces, or raises cost per run by more than 20%, does not merge.** Thresholds and reporting: [evaluation.md](evaluation.md) §9.
 
 ### CI uses no paid API
 

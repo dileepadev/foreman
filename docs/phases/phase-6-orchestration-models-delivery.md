@@ -71,4 +71,4 @@ uv run pytest tests/conformance tests/providers tests/test_graph_runtime.py test
 
 ## What it does not do
 
-The hosted providers were tested against recorded forms of their answers and never with a real key. Ollama was used for real. The release workflow has not run, because nothing has been released.
+The hosted providers were tested against recorded forms of their answers and never with a real key. Ollama was used for real.
