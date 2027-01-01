@@ -45,7 +45,7 @@ All notable changes are documented in the [CHANGELOG.md](CHANGELOG.md) file.
 1. Complete all features and fixes planned for the release
 2. Update the `CHANGELOG.md` with categorized entries:  
    - **Added**, **Changed**, **Fixed**, **Removed**
-3. Bump the version number in `pyproject.toml` (and refresh `uv.lock` with `uv lock`)
+3. Bump the version number in `pyproject.toml` and `src/foreman/__init__.py` (and refresh `uv.lock` with `uv lock`)
 4. Commit changes with a version-related message (e.g. `chore: Release v1.2.0`)
 5. Put the date on the changelog section, which says `Unreleased` until then
 6. Tag the release:
@@ -55,7 +55,7 @@ All notable changes are documented in the [CHANGELOG.md](CHANGELOG.md) file.
    git push origin v1.2.0
    ```
 
-Pushing the tag starts `.github/workflows/release.yml`. It runs every check again, publishes the image, and creates the GitHub release with that section of the changelog. It stops if the tag, `pyproject.toml` and the changelog do not agree.
+Pushing the tag starts `.github/workflows/release.yml`. It runs every check again, publishes the image, and creates the GitHub release with that section of the changelog. If you wrote the release or a draft of it first, your notes stay and a draft is published. It stops if the tag, `pyproject.toml` and the changelog do not agree.
 
 ## Pre-release Versions
 

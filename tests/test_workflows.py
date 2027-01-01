@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import importlib.util
+import os
 import re
+import subprocess
+import textwrap
 from collections.abc import Callable
 from pathlib import Path
 
@@ -58,6 +61,52 @@ def test_a_rehearsal_of_the_release_may_only_read() -> None:
     assert publishing.startswith("    if: github.event_name == 'push'\n")
     for part in (before, rehearsal):
         assert not re.search(r"push: true|: write|release create|login-action", part)
+
+
+FAKE_GH = """#!/bin/bash
+echo "$*" >> calls
+case "$1 $2" in
+  "release view") [ -e exists ] ;;
+  "release create") [ ! -e exists ] ;;
+esac
+"""
+
+
+@pytest.mark.parametrize(
+    ("tag", "exists", "expected"),
+    [
+        ("v1.2.0", False, "release create v1.2.0 --repo o/r --verify-tag --title v1.2.0 "
+         "--notes-file notes.md --latest"),
+        ("v1.2.0", True, "release edit v1.2.0 --repo o/r --verify-tag --draft=false --latest"),
+        ("v1.2.0-rc.1", True, "release edit v1.2.0-rc.1 --repo o/r --verify-tag --draft=false "
+         "--prerelease"),
+    ],
+)  # fmt: skip
+def test_a_release_that_is_already_there_keeps_its_notes(
+    tag: str, exists: bool, expected: str, tmp_path: Path
+) -> None:
+    """Runs the last step of the workflow as it is written, with a ``gh`` that only listens."""
+    text = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+    script = textwrap.dedent(text.rpartition("        run: |\n")[2])
+    (tmp_path / "gh").write_text(FAKE_GH, encoding="utf-8")
+    (tmp_path / "gh").chmod(0o755)
+    if exists:
+        (tmp_path / "exists").touch()
+    subprocess.run(
+        ["bash", "--noprofile", "--norc", "-e", "-o", "pipefail", "-c", script],
+        cwd=tmp_path,
+        check=True,
+        timeout=30,
+        env={
+            "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
+            "GITHUB_REF_NAME": tag,
+            "GITHUB_REPOSITORY": "o/r",
+            "GITHUB_RUN_ID": "1",
+        },
+    )
+    calls = (tmp_path / "calls").read_text(encoding="utf-8").splitlines()
+    assert calls[-1] == expected
+    assert len([c for c in calls if c.startswith(("release create", "release edit"))]) == 1
 
 
 def test_every_evaluation_can_read_documents_on_its_own_machine() -> None:

@@ -233,7 +233,7 @@ The same checks again, and nothing is published ([ADR-029](decisions.md#adr-029-
 
 ### On tag
 
-`release.yml` runs the checks once more, takes the notes from the changelog, builds and pushes the image with its version, signs where it came from, and creates the GitHub release. It stops when the tag, the version in `pyproject.toml` and a dated changelog section do not agree, and it waits for the reviewer of the `release` environment before it publishes.
+`release.yml` runs the checks once more, takes the notes from the changelog, builds and pushes the image with its version, signs where it came from, and creates the GitHub release. A release or a draft that is already there keeps its notes, and a draft is published. It stops when the tag, the version in `pyproject.toml` and a dated changelog section do not agree, and it waits for the reviewer of the `release` environment before it publishes.
 
 **To rehearse it,** start the workflow by hand on the branch that holds the dated changelog. It runs the same checks, writes the same notes and builds the same image, in a job that is only allowed to read. It does not try the login to the registry, the push, the signature or the GitHub release: those happen for the first time with the first tag.
 
