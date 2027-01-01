@@ -13,6 +13,15 @@ Changes are organized into the following categories:
 
 - Changes for the next release are available in development branches.
 
+## [v0.1.1] - 2027-01-01
+
+Repairs the release workflow. Foreman itself works as in v0.1.0.
+
+### Fixed - v0.1.1
+
+- The release workflow failed at its last step when the GitHub release already existed, after the image was published. It now keeps the notes that are there, and publishes the release if it is a draft.
+- The checklist links in the pull request template open from a pull request.
+
 ## [v0.1.0] - 2026-12-31
 
 The first release: an agent that handles the exceptions between a purchase order and what the supplier confirmed. Rules in code decide, a model reads and writes, and a person gets what neither may settle.
@@ -102,8 +111,10 @@ The first release: an agent that handles the exceptions between a purchase order
 <!-- e.g., -->
 <!-- Unreleased -->
 <!-- v2.0.0 -->
+<!-- v0.1.1 -->
 <!-- v0.1.0 -->
 <!-- v0.0.1 -->
 
 [Unreleased]: https://github.com/dileepadev/foreman/branches
+[v0.1.1]: https://github.com/dileepadev/foreman/releases/tag/v0.1.1
 [v0.1.0]: https://github.com/dileepadev/foreman/releases/tag/v0.1.0
