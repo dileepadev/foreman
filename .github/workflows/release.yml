@@ -133,5 +133,12 @@ jobs:
         run: |
           gh run download "$GITHUB_RUN_ID" --name notes --repo "$GITHUB_REPOSITORY"
           case "$GITHUB_REF_NAME" in *-*) kind=--prerelease ;; *) kind=--latest ;; esac
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --title "$GITHUB_REF_NAME" --notes-file notes.md "$kind"
+          # Somebody may have written the release while this job waited for its review.
+          # Their notes stay, and a draft is published.
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null; then
+            gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+              --draft=false "$kind"
+          else
+            gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+              --title "$GITHUB_REF_NAME" --notes-file notes.md "$kind"
+          fi
