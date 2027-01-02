@@ -11,7 +11,7 @@ Foreman handles a real business process — checking supplier order confirmation
 - A human approves anything that cannot be undone.
 
 > [!IMPORTANT]
-> **Current status: `v0.1.1`. All six phases are built.** One promise is still open: the scored judge has not been checked against people, so its scores decide nothing. Routing between small and large models saves 41%, where the plan said 60%. See [Status](#status).
+> **Current status: `v0.1.2`. All six phases are built.** One promise is still open: the scored judge has not been checked against people, so its scores decide nothing. Routing between small and large models saves 41%, where the plan said 60%. See [Status](#status).
 
 ---
 
