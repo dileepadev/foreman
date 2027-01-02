@@ -13,6 +13,15 @@ Changes are organized into the following categories:
 
 - Changes for the next release are available in development branches.
 
+## [v0.1.2] - 2027-01-02
+
+Updates Pillow for security. Foreman itself works as in v0.1.1.
+
+### Fixed - v0.1.2
+
+- Security update in the lock file and the container image: Pillow 13.1.0.
+- The vulnerability check in CI has no exceptions any more. The one it had was for Pillow.
+
 ## [v0.1.1] - 2027-01-01
 
 Repairs the release workflow. Foreman itself works as in v0.1.0.
@@ -111,10 +120,12 @@ The first release: an agent that handles the exceptions between a purchase order
 <!-- e.g., -->
 <!-- Unreleased -->
 <!-- v2.0.0 -->
+<!-- v0.1.2 -->
 <!-- v0.1.1 -->
 <!-- v0.1.0 -->
 <!-- v0.0.1 -->
 
 [Unreleased]: https://github.com/dileepadev/foreman/branches
+[v0.1.2]: https://github.com/dileepadev/foreman/releases/tag/v0.1.2
 [v0.1.1]: https://github.com/dileepadev/foreman/releases/tag/v0.1.1
 [v0.1.0]: https://github.com/dileepadev/foreman/releases/tag/v0.1.0
