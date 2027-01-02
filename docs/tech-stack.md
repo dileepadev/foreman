@@ -358,7 +358,7 @@ Model weights are not redistributed. Ollama models carry their own licences, whi
 | Control | Mechanism |
 | --- | --- |
 | Reproducible installs | `uv.lock` with hashes; CI asserts freshness |
-| Vulnerability scanning | `uv audit` in CI, blocking on any known vulnerability. One is let through until it has a fix: it is in a part of Pillow that nothing here calls |
+| Vulnerability scanning | `uv audit` in CI, blocking on any known vulnerability |
 | Automated updates | Dependabot, grouped, reviewed like any other change |
 | Secret scanning | gitleaks, before each commit and in CI |
 | Container provenance | Pinned base image digests; non-root user; multi-stage so build tooling never ships |
